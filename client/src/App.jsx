@@ -3,7 +3,8 @@ import HomePage from './pages/HomePage';
 import HostDashboard from './pages/HostDashboard';
 import PlayerScreen from './pages/PlayerScreen';
 import PassAndPlay from './pages/PassAndPlay';
-import { getSocket, saveServerUrl } from './utils/socket';
+import { getSocket, saveServerUrl, getSavedServerUrl } from './utils/socket';
+import { DEFAULT_CLOUD_SERVER_URL } from './config/server';
 import {
   isNativeAndroid,
   createLocalHotspotHostSocket,
@@ -11,6 +12,10 @@ import {
   consumePendingDeepLink,
   subscribeDeepLinks,
 } from './utils/localTransport';
+import {
+  createCloudHostSocket,
+  createCloudGuestSocket,
+} from './utils/cloudRelayTransport';
 
 const SESSION_KEY = 'mafia_active_session';
 
@@ -40,7 +45,24 @@ export default function App() {
     }
   });
 
+  const [isCloudGuestMode, setIsCloudGuestMode] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('cloud') === '1';
+    } catch {
+      return false;
+    }
+  });
+
   const [deepLinkServerUrl, setDeepLinkServerUrl] = useState('');
+
+  const shouldUseCloudRelay = useCallback(() => {
+    // Use custom Node server only if user explicitly configured one (or running on a local Node server like :3001)
+    if (getSavedServerUrl() || DEFAULT_CLOUD_SERVER_URL) return false;
+    if (isNativeAndroid()) return true;
+    if (typeof window !== 'undefined' && window.location.hostname.endsWith('github.io')) return true;
+    return false;
+  }, []);
 
   // Auto-open installed Android APK directly when an Android browser scans a room QR code!
   useEffect(() => {
@@ -53,12 +75,13 @@ export default function App() {
 
       if (room && isAndroidBrowser && !alreadyFallback) {
         const isLocal = params.get('local') === '1' ? '1' : '0';
-        const serverOrigin = window.location.origin;
-        const fallbackUrl = `${serverOrigin}/?room=${encodeURIComponent(room)}&local=${isLocal}&web=1`;
+        const isCloud = params.get('cloud') === '1' ? '1' : '0';
+        const serverOrigin = window.location.origin + (window.location.pathname.endsWith('/') ? window.location.pathname.slice(0, -1) : '');
+        const fallbackUrl = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(room)}&local=${isLocal}&cloud=${isCloud}&web=1`;
         const intentUrl =
           `intent://join?server=${encodeURIComponent(serverOrigin)}` +
           `&room=${encodeURIComponent(room)}` +
-          `&local=${isLocal}` +
+          `&local=${isLocal}&cloud=${isCloud}` +
           `#Intent;scheme=mafia;package=com.mafia.arabicgame;` +
           `S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end`;
 
@@ -69,7 +92,7 @@ export default function App() {
     }
   }, []);
 
-  // Inside native Android APK: receive `mafia://join?server=...&room=...&local=...` deep links
+  // Inside native Android APK: receive `mafia://join?server=...&room=...&local=...&cloud=...` deep links
   useEffect(() => {
     if (!isNativeAndroid()) return undefined;
 
@@ -79,12 +102,14 @@ export default function App() {
         const room = parsed.searchParams.get('room') || '';
         const server = parsed.searchParams.get('server') || '';
         const local = parsed.searchParams.get('local') === '1';
+        const cloud = parsed.searchParams.get('cloud') === '1';
 
         if (server) {
           setDeepLinkServerUrl(server);
-          if (!local) saveServerUrl(server);
+          if (!local && !cloud) saveServerUrl(server);
         }
         setIsLocalGuestMode(local);
+        setIsCloudGuestMode(cloud);
         if (room) {
           setInitialRoomCode(room);
           setView('home');
@@ -143,9 +168,23 @@ export default function App() {
     }
   }, [bindSocket, initialRoomCode]);
 
-  const handleCreateRoom = (hostName) => {
+  const handleCreateRoom = async (hostName) => {
     setError('');
     setLoading(true);
+
+    if (shouldUseCloudRelay()) {
+      try {
+        const cloudSock = await createCloudHostSocket(hostName);
+        setSocket(cloudSock);
+        bindSocket(cloudSock);
+        cloudSock.pushInitialState();
+      } catch (e) {
+        setLoading(false);
+        setError(e?.message || 'تعذر الاتصال بالسحابة. تأكد من الإنترنت.');
+      }
+      return;
+    }
+
     const sock = getSocket();
     setSocket(sock);
     bindSocket(sock);
@@ -188,18 +227,32 @@ export default function App() {
     }
   };
 
-  const handleJoinRoom = (code, name) => {
+  const handleJoinRoom = async (code, name) => {
     setError('');
     setLoading(true);
-    const guestBase = deepLinkServerUrl || window.location.origin;
-    const sock = isLocalGuestMode ? createLocalGuestSocket(guestBase) : getSocket(deepLinkServerUrl || undefined);
+
+    let sock;
+    try {
+      if (isLocalGuestMode) {
+        sock = createLocalGuestSocket(deepLinkServerUrl || window.location.origin);
+      } else if (isCloudGuestMode || shouldUseCloudRelay()) {
+        sock = await createCloudGuestSocket(code);
+      } else {
+        sock = getSocket(deepLinkServerUrl || undefined);
+      }
+    } catch (e) {
+      setLoading(false);
+      setError(e?.message || 'تعذر الاتصال بالسحابة. تأكد من اتصال الإنترنت.');
+      return;
+    }
+
     setSocket(sock);
     bindSocket(sock);
 
     const timeout = setTimeout(() => {
       setLoading(false);
-      setError('تعذر الاتصال بالسيرفر. تأكد أنك على نفس الشبكة أو أن السيرفر يعمل.');
-    }, 7000);
+      setError('تعذر الاتصال بالغرفة. تأكد من صحة الكود وأن المدير متصل.');
+    }, 8000);
 
     let existingId = null;
     try {

@@ -29,6 +29,7 @@ $env:PATH = "$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:PATH"
 
 # Read & optionally bump version
 $VersionJsonPath = Join-Path $RootDir "server\version.json"
+$PublicVersionJsonPath = Join-Path $RootDir "client\public\version.json"
 $VersionJsPath = Join-Path $RootDir "client\src\config\version.js"
 $BuildGradlePath = Join-Path $RootDir "client\android\app\build.gradle"
 
@@ -47,7 +48,10 @@ if ($BumpVersion) {
 }
 
 $meta.buildTime = (Get-Date).ToUniversalTime().ToString("o")
-[System.IO.File]::WriteAllText($VersionJsonPath, ($meta | ConvertTo-Json), $Utf8NoBom)
+$metaJsonStr = $meta | ConvertTo-Json
+[System.IO.File]::WriteAllText($VersionJsonPath, $metaJsonStr, $Utf8NoBom)
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $PublicVersionJsonPath) | Out-Null
+[System.IO.File]::WriteAllText($PublicVersionJsonPath, $metaJsonStr, $Utf8NoBom)
 [System.IO.File]::WriteAllText($VersionJsPath, "export const APP_VERSION = '$($meta.version)';`n", $Utf8NoBom)
 
 # Sync versionCode & versionName in build.gradle (UTF-8 without BOM!)

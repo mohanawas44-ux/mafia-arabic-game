@@ -4,6 +4,7 @@ import { Crown, Users, Smartphone, Settings, ArrowLeft, Wifi, Volume2, VolumeX, 
 import { getSavedServerUrl, saveServerUrl, getDefaultServerUrl } from '../utils/socket';
 import { isNativeAndroid } from '../utils/localTransport';
 import { APP_VERSION } from '../config/version';
+import { PUBLIC_VERSION_JSON_URL, PUBLIC_APK_DOWNLOAD_URL } from '../config/server';
 import { sfx } from '../utils/sound';
 
 export default function HomePage({
@@ -24,15 +25,32 @@ export default function HomePage({
   const [updateInfo, setUpdateInfo] = useState(null);
 
   useEffect(() => {
-    const base = getDefaultServerUrl();
-    fetch(`${base}/api/app-version`, { cache: 'no-store' })
+    const saved = getSavedServerUrl();
+    if (saved) {
+      fetch(`${saved}/api/app-version`, { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((data) => {
+          if (data?.ok && data.apkAvailable) {
+            setUpdateInfo({
+              version: data.version,
+              hasUpdate: data.version !== APP_VERSION,
+              downloadUrl: `${saved}${data.downloadUrl}`,
+            });
+          }
+        })
+        .catch(() => {});
+      return;
+    }
+
+    // Check GitHub Pages public version.json so updates work anywhere without a PC running
+    fetch(`${PUBLIC_VERSION_JSON_URL}?t=${Date.now()}`, { cache: 'no-store' })
       .then((r) => r.json())
       .then((data) => {
-        if (data?.ok && data.apkAvailable) {
+        if (data?.version) {
           setUpdateInfo({
             version: data.version,
             hasUpdate: data.version !== APP_VERSION,
-            downloadUrl: `${base}${data.downloadUrl}`,
+            downloadUrl: PUBLIC_APK_DOWNLOAD_URL,
           });
         }
       })

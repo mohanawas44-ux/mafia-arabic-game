@@ -28,6 +28,7 @@ import NightWizard from '../components/NightWizard';
 import { savePlayerNames } from '../utils/playerSuggestions';
 import { sfx } from '../utils/sound';
 import { getDefaultServerUrl } from '../utils/socket';
+import { PUBLIC_WEB_APP_URL } from '../config/server';
 
 const PHASE_LABELS = {
   lobby: 'غرفة الانتظار',
@@ -105,6 +106,8 @@ export default function HostDashboard({ state, socket, onLeave }) {
 
   const joinUrl = state.isLocalOfflineHost && state.localServerUrl
     ? `${state.localServerUrl}/?room=${state.code}&local=1`
+    : state.isCloudRelayHost
+    ? `${PUBLIC_WEB_APP_URL}/?room=${state.code}&cloud=1`
     : `${lanBaseUrl || window.location.origin}/?room=${state.code}`;
 
   const updateSettings = (patch) => {
@@ -164,6 +167,11 @@ export default function HostDashboard({ state, socket, onLeave }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="font-black text-white text-sm">لوحة المدير</span>
+                {state.isCloudRelayHost && (
+                  <span className="px-2 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold">
+                    أونلاين سحابي 🌐
+                  </span>
+                )}
                 {state.isLocalOfflineHost && (
                   <span className="px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-bold">
                     أوفلاين Wi-Fi 📡
