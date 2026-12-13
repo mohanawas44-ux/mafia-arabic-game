@@ -1,0 +1,20 @@
+{
+  "name": "mafia-game-suite",
+  "version": "1.0.0",
+  "description": "لعبة مافيا جماعية (أونلاين + أوفلاين + APK)",
+  "private": true,
+  "scripts": {
+    "server": "node server/index.js",
+    "dev:client": "npm --prefix client run dev",
+    "build:client": "npm --prefix client run build",
+    "build:apk": "powershell -ExecutionPolicy Bypass -File scripts/build-apk.ps1",
+    "update:apk": "powershell -ExecutionPolicy Bypass -File scripts/build-apk.ps1 -BumpVersion",
+    "start": "npm run build:client && node server/index.js",
+    "install:all": "npm install && npm --prefix client install"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  }
+}

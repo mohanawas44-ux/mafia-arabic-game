@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">مافيا - Mafia</string>
+    <string name="title_activity_main">مافيا - Mafia</string>
+    <string name="package_name">com.mafia.arabicgame</string>
+    <string name="custom_url_scheme">com.mafia.arabicgame</string>
+</resources>

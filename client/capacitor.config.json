@@ -1,0 +1,12 @@
+{
+  "appId": "com.mafia.arabicgame",
+  "appName": "مافيا - Mafia",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}
