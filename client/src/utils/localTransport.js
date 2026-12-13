@@ -265,6 +265,9 @@ export async function createLocalHotspotHostSocket(hostName = 'المدير') {
         room.round = 0;
         room.winner = null;
         room.lastAnnouncement = null;
+        room.silencedPlayerId = null;
+        room.bomberRevengePending = null;
+        room.pendingNightReminders = [];
         room.votes = {};
         room.hostVoteAdjustments = {};
         room.defendedPlayerIds = [];
@@ -276,6 +279,9 @@ export async function createLocalHotspotHostSocket(hostName = 'المدير') {
           p.role = null;
           p.alive = true;
           p.sniperUsed = false;
+          p.godfatherShieldUsed = false;
+          p.armorIntact = false;
+          p.impersonatorTargetId = null;
           p.readySeen = false;
         });
         broadcastAll();

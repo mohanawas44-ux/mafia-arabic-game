@@ -51,6 +51,7 @@ export default function HostDashboard({ state, socket, onLeave }) {
   const [actionError, setActionError] = useState('');
   const [overlayPhase, setOverlayPhase] = useState(null);
   const [showLogs, setShowLogs] = useState(false);
+  const [confirmEndRound, setConfirmEndRound] = useState(false);
 
   // Determine public/LAN URL for QR code (supports Cloud HTTPS, LAN IP, and Android APK)
   useEffect(() => {
@@ -201,6 +202,17 @@ export default function HostDashboard({ state, socket, onLeave }) {
           </div>
 
           <div className="flex items-center gap-1.5">
+            {state.phase !== 'lobby' && state.phase !== 'ended' && (
+              <button
+                type="button"
+                onClick={() => setConfirmEndRound((v) => !v)}
+                className="px-2.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs font-extrabold flex items-center gap-1 transition"
+                title="إنهاء الجولة الحالية والعودة للتوزيع"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>إنهاء الجولة</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setQrOpen(true)}
@@ -232,6 +244,34 @@ export default function HostDashboard({ state, socket, onLeave }) {
       </header>
 
       <main className="max-w-2xl mx-auto px-4 pt-4 space-y-5">
+        {confirmEndRound && state.phase !== 'lobby' && state.phase !== 'ended' && (
+          <div className="rounded-2xl bg-amber-500/15 border border-amber-400/50 p-3.5 flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-xs font-extrabold text-amber-100">
+              هل تريد إنهاء الجولة الحالية وإعادة التوزيع بنفس اللاعبين؟
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setConfirmEndRound(false);
+                  socket.emit('host:returnToLobby');
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black"
+              >
+                نعم، أعد التوزيع
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmEndRound(false)}
+                className="px-3 py-1.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold"
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        )}
+
         {actionError && (
           <div className="rounded-2xl bg-rose-500/15 border border-rose-500/40 px-4 py-3 text-sm text-rose-200 font-bold text-center">
             {actionError}

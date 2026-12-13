@@ -46,6 +46,7 @@ export default function PassAndPlay({ onBack }) {
   const [passIdx, setPassIdx] = useState(0);
   const [error, setError] = useState('');
   const [showLogs, setShowLogs] = useState(false);
+  const [confirmEndRound, setConfirmEndRound] = useState(false);
 
   useEffect(() => {
     localStorage.setItem('mafia_offline_names', JSON.stringify(names));
@@ -164,16 +165,28 @@ export default function PassAndPlay({ onBack }) {
             <ArrowRight className="w-4 h-4" /> رجوع
           </button>
           <span className="font-black text-white text-sm">وضع أوفلاين (موبايل واحد)</span>
-          {step === 'gm' ? (
-            <button
-              type="button"
-              onClick={() => setShowLogs((v) => !v)}
-              className={`p-2 rounded-xl border ${
-                showLogs ? 'bg-indigo-600/30 border-indigo-500 text-indigo-300' : 'bg-slate-800 border-slate-700 text-slate-300'
-              }`}
-            >
-              <ScrollText className="w-4 h-4" />
-            </button>
+          {step !== 'setup' && hostView?.phase !== 'ended' ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setConfirmEndRound((v) => !v)}
+                className="px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs font-extrabold flex items-center gap-1"
+                title="إنهاء وإعادة الجولة"
+              >
+                <RotateCcw className="w-3.5 h-3.5" /> إنهاء
+              </button>
+              {step === 'gm' && (
+                <button
+                  type="button"
+                  onClick={() => setShowLogs((v) => !v)}
+                  className={`p-2 rounded-xl border ${
+                    showLogs ? 'bg-indigo-600/30 border-indigo-500 text-indigo-300' : 'bg-slate-800 border-slate-700 text-slate-300'
+                  }`}
+                >
+                  <ScrollText className="w-4 h-4" />
+                </button>
+              )}
+            </div>
           ) : (
             <div className="w-10" />
           )}
@@ -181,6 +194,36 @@ export default function PassAndPlay({ onBack }) {
       </header>
 
       <main className="max-w-xl mx-auto px-4 pt-5 space-y-5">
+        {confirmEndRound && step !== 'setup' && hostView?.phase !== 'ended' && (
+          <div className="rounded-2xl bg-amber-500/15 border border-amber-400/50 p-3.5 flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-xs font-extrabold text-amber-100">
+              إنهاء الجولة والعودة لإعادة التوزيع بنفس الأسماء؟
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setConfirmEndRound(false);
+                  setRoom(null);
+                  setPassIdx(0);
+                  setStep('setup');
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black"
+              >
+                نعم، أعد التوزيع
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmEndRound(false)}
+                className="px-3 py-1.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold"
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        )}
+
         {error && (
           <div className="rounded-2xl bg-rose-500/15 border border-rose-500/40 px-4 py-3 text-xs text-rose-200 font-bold text-center">
             {error}
