@@ -5,12 +5,10 @@ import { getRoleInfo } from '../data/roles';
 import RoleCard3D from '../components/RoleCard3D';
 import PlayerList from '../components/PlayerList';
 import TimerBar from '../components/TimerBar';
-import PhaseOverlay from '../components/PhaseOverlay';
 import { sfx } from '../utils/sound';
 
 export default function PlayerScreen({ state, socket, onLeave }) {
   const [showRoleDrawer, setShowRoleDrawer] = useState(false);
-  const [overlayPhase, setOverlayPhase] = useState(null);
 
   const me = state.me;
   const myRole = me?.role ? getRoleInfo(me.role) : null;
@@ -19,19 +17,13 @@ export default function PlayerScreen({ state, socket, onLeave }) {
   useEffect(() => {
     if (state.phase === 'night') {
       sfx.nightFall();
-      setOverlayPhase('night');
     } else if (state.phase === 'dawn') {
       if (state.lastAnnouncement?.killed?.length > 0) sfx.elimination();
       else sfx.dawnRise();
-      setOverlayPhase('dawn');
     } else if (state.phase === 'execution') {
       if (state.lastAnnouncement?.killed?.length > 0) sfx.elimination();
-      setOverlayPhase('execution');
     } else if (state.phase === 'ended') {
       sfx.victory();
-      setOverlayPhase(null);
-    } else {
-      setOverlayPhase(null);
     }
   }, [state.phase, state.round]);
 
@@ -43,13 +35,6 @@ export default function PlayerScreen({ state, socket, onLeave }) {
 
   return (
     <div className="min-h-screen bg-[#0b0d17] pb-24">
-      <PhaseOverlay
-        phase={overlayPhase}
-        round={state.round}
-        announcement={state.lastAnnouncement}
-        onDismiss={() => setOverlayPhase(null)}
-      />
-
       {/* Top Player Header with mobile safe-area offset */}
       <header className="sticky top-0 z-30 bg-[#0b0d17]/95 backdrop-blur-md border-b border-slate-800/80 px-4 safe-header-top pb-3">
         <div className="max-w-xl mx-auto flex items-center justify-between gap-2">
