@@ -1,5 +1,6 @@
 ﻿param(
-    [switch]$BumpVersion
+    [switch]$BumpVersion,
+    [switch]$PublishCloud
 )
 
 $ErrorActionPreference = "Stop"
@@ -99,6 +100,38 @@ try {
     Write-Host "`n✅ تم بناء ملف الـ APK بنجاح!" -ForegroundColor Green
     Write-Host "   المسار: $DestApk" -ForegroundColor Yellow
     Write-Host "   الإصدار: v$($meta.version)`n" -ForegroundColor Yellow
+
+    if ($PublishCloud) {
+        $gitExe = "C:\Program Files\Git\cmd\git.exe"
+        if (Test-Path $gitExe) {
+            Write-Host "==> رفع التحديث إلى GitHub والسحابة..." -ForegroundColor Cyan
+            Set-Location $RootDir
+            & $gitExe add -A
+            & $gitExe commit -m "Release v$($meta.version)"
+            & $gitExe push origin main
+
+            $tmpPages = Join-Path $env:TEMP "mafia_gh_pages"
+            Remove-Item $tmpPages -Recurse -Force -ErrorAction SilentlyContinue
+            New-Item -ItemType Directory -Force -Path $tmpPages | Out-Null
+            Copy-Item -Path (Join-Path $RootDir "client\dist\*") -Destination $tmpPages -Recurse -Force
+            New-Item -ItemType File -Force -Path (Join-Path $tmpPages ".nojekyll") | Out-Null
+
+            Push-Location $tmpPages
+            try {
+                & $gitExe init -b gh-pages | Out-Null
+                & $gitExe config user.name "mohanawas44-ux"
+                & $gitExe config user.email "mohanawas44-ux@users.noreply.github.com"
+                & $gitExe add -A
+                & $gitExe commit -m "Deploy v$($meta.version)" | Out-Null
+                & $gitExe remote add origin https://github.com/mohanawas44-ux/mafia-arabic-game.git
+                & $gitExe push -f origin gh-pages
+            } finally {
+                Pop-Location
+                Remove-Item $tmpPages -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            Write-Host "✅ تم نشر التحديث v$($meta.version) أونلاين وسيصل إشعار التحديث لكل اللاعبين تلقائياً!" -ForegroundColor Green
+        }
+    }
 }
 finally {
     Set-Location $RootDir
