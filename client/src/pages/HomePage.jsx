@@ -25,6 +25,21 @@ export default function HomePage({
   const [updateInfo, setUpdateInfo] = useState(null);
 
   useEffect(() => {
+    const checkCloudUpdate = () => {
+      fetch(`${PUBLIC_VERSION_JSON_URL}?t=${Date.now()}`, { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((data) => {
+          if (data?.version) {
+            setUpdateInfo({
+              version: data.version,
+              hasUpdate: data.version !== APP_VERSION,
+              downloadUrl: PUBLIC_APK_DOWNLOAD_URL,
+            });
+          }
+        })
+        .catch(() => {});
+    };
+
     const saved = getSavedServerUrl();
     if (saved) {
       fetch(`${saved}/api/app-version`, { cache: 'no-store' })
@@ -36,25 +51,17 @@ export default function HomePage({
               hasUpdate: data.version !== APP_VERSION,
               downloadUrl: `${saved}${data.downloadUrl}`,
             });
+          } else {
+            checkCloudUpdate();
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          checkCloudUpdate();
+        });
       return;
     }
 
-    // Check GitHub Pages public version.json so updates work anywhere without a PC running
-    fetch(`${PUBLIC_VERSION_JSON_URL}?t=${Date.now()}`, { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((data) => {
-        if (data?.version) {
-          setUpdateInfo({
-            version: data.version,
-            hasUpdate: data.version !== APP_VERSION,
-            downloadUrl: PUBLIC_APK_DOWNLOAD_URL,
-          });
-        }
-      })
-      .catch(() => {});
+    checkCloudUpdate();
   }, [serverUrl]);
 
   useEffect(() => {

@@ -17,8 +17,9 @@ import {
   Trash2,
   Shield,
   Sliders,
+  Sparkles,
 } from 'lucide-react';
-import { ROLES, ROLE_GROUPS, ROLE_ORDER, getRoleInfo } from '../data/roles';
+import { ROLES, ROLE_GROUPS, ROLE_ORDER, getRoleInfo, getSuggestedRolesForCount } from '../data/roles';
 import PlayerList from '../components/PlayerList';
 import TimerBar from '../components/TimerBar';
 import QRCodeModal from '../components/QRCodeModal';
@@ -74,6 +75,17 @@ export default function HostDashboard({ state, socket, onLeave }) {
       .catch(() => {
         setLanBaseUrl(base);
       });
+  }, []);
+
+  // Keep Host screen awake during an active room so Cloud Relay / Hotspot never drops
+  useEffect(() => {
+    let lock = null;
+    if (navigator?.wakeLock?.request) {
+      navigator.wakeLock.request('screen').then((l) => { lock = l; }).catch(() => {});
+    }
+    return () => {
+      if (lock) lock.release().catch(() => {});
+    };
   }, []);
 
   // Automatically save every player's name who joins (via QR, room code, or manual add) as future suggestions
@@ -299,14 +311,26 @@ export default function HostDashboard({ state, socket, onLeave }) {
 
             {/* Roles Selection */}
             <div className="rounded-3xl bg-slate-900/90 border border-slate-800 p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
-                  <Shield className="w-4 h-4 text-rose-400" />
-                  توزيع الشخصيات والأدوار
-                </h3>
-                <span className="text-xs text-slate-400">
-                  المواطنون تلقائياً: <strong className="text-indigo-300">{autoCitizens}</strong>
-                </span>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
+                    <Shield className="w-4 h-4 text-rose-400" />
+                    توزيع الشخصيات والأدوار
+                  </h3>
+                  <span className="text-xs text-slate-400">
+                    المواطنون تلقائياً: <strong className="text-indigo-300">{autoCitizens}</strong>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    updateSettings({ roles: getSuggestedRolesForCount(state.players.length) });
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-extrabold flex items-center gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5" /> اقتراح أدوار متوازن
+                </button>
               </div>
 
               <div className="space-y-4">
@@ -629,7 +653,9 @@ export default function HostDashboard({ state, socket, onLeave }) {
                 players={state.players}
                 isHost
                 selectable
+                majorityNeeded={majorityNeeded}
                 voteCounts={state.votes.counts}
+                mobileVoters={state.votes.mobileVoters || {}}
                 onSelect={(targetId) => {
                   sfx.click();
                   socket.emit('host:adjustVote', { targetId, delta: 1 });

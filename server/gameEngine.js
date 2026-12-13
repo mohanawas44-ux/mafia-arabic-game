@@ -504,16 +504,30 @@ function startVoting(room, preserveVotes = false) {
 
 function getCombinedVoteCounts(room) {
   const counts = {};
+  const mobileVoters = {};
   let skipCount = 0;
-  for (const [, targetId] of Object.entries(room.votes || {})) {
-    if (targetId === 'SKIP') skipCount += 1;
-    else if (targetId) counts[targetId] = (counts[targetId] || 0) + 1;
+
+  for (const [voterId, targetId] of Object.entries(room.votes || {})) {
+    if (targetId === 'SKIP') {
+      skipCount += 1;
+    } else if (targetId) {
+      counts[targetId] = (counts[targetId] || 0) + 1;
+      const voter = room.players.find((p) => p.id === voterId);
+      if (voter) {
+        if (!mobileVoters[targetId]) mobileVoters[targetId] = [];
+        mobileVoters[targetId].push(voter.name);
+      }
+    }
   }
+
   for (const [targetId, extra] of Object.entries(room.hostVoteAdjustments || {})) {
     const n = Number(extra) || 0;
-    if (n > 0) counts[targetId] = (counts[targetId] || 0) + n;
+    if (n !== 0) {
+      counts[targetId] = Math.max(0, (counts[targetId] || 0) + n);
+    }
   }
-  return { counts, skipCount };
+
+  return { counts, skipCount, mobileVoters };
 }
 
 function tallyVotes(room) {
@@ -685,16 +699,19 @@ function checkWinCondition(room) {
 }
 
 function getVoteSummary(room, includeVoters = false) {
-  const { counts, skipCount } = getCombinedVoteCounts(room);
-  const totalHostExtra = Object.values(room.hostVoteAdjustments || {}).reduce(
-    (s, n) => s + (Number(n) || 0),
-    0
-  );
+  const { counts, skipCount, mobileVoters } = getCombinedVoteCounts(room);
+  const totalCombined = Object.values(counts).reduce((s, n) => s + (Number(n) || 0), 0) + skipCount;
   return {
     counts,
     skipCount,
-    totalVoted: Object.keys(room.votes || {}).length + totalHostExtra,
-    ...(includeVoters ? { rawVotes: room.votes, hostVoteAdjustments: room.hostVoteAdjustments } : {}),
+    totalVoted: totalCombined,
+    ...(includeVoters
+      ? {
+          rawVotes: room.votes,
+          hostVoteAdjustments: room.hostVoteAdjustments,
+          mobileVoters,
+        }
+      : {}),
   };
 }
 
@@ -861,6 +878,7 @@ module.exports = {
   getCurrentNightRole,
   computeDetectiveResult,
   computeJournalistResult,
+  getCombinedVoteCounts,
   startNight,
   resolveNight,
   startDiscussion,

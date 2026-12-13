@@ -413,11 +413,16 @@ export async function createCloudHostSocket(hostName = 'المدير') {
         }
       } else if (event === 'host:adjustVote') {
         if (room.phase === 'voting' && payload.targetId) {
-          const current = Number(room.hostVoteAdjustments[payload.targetId]) || 0;
-          const next = Math.max(0, current + (Number(payload.delta) || 0));
-          if (next === 0) delete room.hostVoteAdjustments[payload.targetId];
-          else room.hostVoteAdjustments[payload.targetId] = next;
-          broadcastAll();
+          const { counts } = engine.getCombinedVoteCounts(room);
+          const currentTotal = counts[payload.targetId] || 0;
+          const d = Number(payload.delta) || 0;
+          if (!(d < 0 && currentTotal <= 0)) {
+            const currentAdj = Number(room.hostVoteAdjustments[payload.targetId]) || 0;
+            const nextAdj = currentAdj + d;
+            if (nextAdj === 0) delete room.hostVoteAdjustments[payload.targetId];
+            else room.hostVoteAdjustments[payload.targetId] = nextAdj;
+            broadcastAll();
+          }
         }
       } else if (event === 'host:returnToVotingFromDefense') {
         if (room.phase === 'defense') {

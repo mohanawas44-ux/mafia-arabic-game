@@ -453,10 +453,14 @@ io.on('connection', (socket) => {
   socket.on('host:adjustVote', ({ targetId, delta }) => {
     const room = getHostRoom();
     if (!room || room.phase !== 'voting' || !targetId) return;
-    const current = Number(room.hostVoteAdjustments[targetId]) || 0;
-    const next = Math.max(0, current + (Number(delta) || 0));
-    if (next === 0) delete room.hostVoteAdjustments[targetId];
-    else room.hostVoteAdjustments[targetId] = next;
+    const { counts } = engine.getCombinedVoteCounts(room);
+    const currentTotal = counts[targetId] || 0;
+    const d = Number(delta) || 0;
+    if (d < 0 && currentTotal <= 0) return;
+    const currentAdj = Number(room.hostVoteAdjustments[targetId]) || 0;
+    const nextAdj = currentAdj + d;
+    if (nextAdj === 0) delete room.hostVoteAdjustments[targetId];
+    else room.hostVoteAdjustments[targetId] = nextAdj;
     broadcastRoom(room);
   });
 

@@ -326,6 +326,7 @@ export default function PlayerScreen({ state, socket, onLeave }) {
               players={state.players}
               selectable={me.alive}
               selectedId={state.myVote}
+              majorityNeeded={state.votes.secret ? 0 : Math.floor(state.players.filter((p) => p.alive).length / 2) + 1}
               voteCounts={state.votes.secret ? {} : state.votes.counts}
               onSelect={(targetId) => {
                 sfx.click();
@@ -383,7 +384,22 @@ export default function PlayerScreen({ state, socket, onLeave }) {
               <p className="text-sm text-slate-300">{state.winner?.reason}</p>
               <p className="text-xs text-slate-400 pt-2">بانتظار المدير لبدء جولة جديدة...</p>
             </div>
+
             <PlayerList players={state.players} />
+
+            {state.logs?.length > 0 && (
+              <div className="rounded-3xl bg-slate-900/90 border border-slate-800 p-4 space-y-2">
+                <div className="text-xs font-extrabold text-indigo-300">📜 ملخص أحداث الجولة</div>
+                <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                  {state.logs.map((l) => (
+                    <div key={l.id} className="text-xs text-slate-300 flex items-center justify-between border-b border-slate-800/60 pb-1">
+                      <span>{l.text}</span>
+                      <span className="text-[10px] text-slate-500 shrink-0 mr-2">{l.time}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </main>

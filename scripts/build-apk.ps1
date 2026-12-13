@@ -66,7 +66,16 @@ $gradleContent = $gradleContent -replace 'versionName\s+"[^"]+"', "versionName `
 
 Write-Host "`n==> بناء تطبيق مافيا الإصدار v$($meta.version)..." -ForegroundColor Cyan
 
-# Map an ASCII drive letter to avoid Gradle/NDK/AAPT issues with non-ASCII Arabic folder names
+# Build client & sync Capacitor directly from $RootDir (Vite resolves real path)
+Set-Location $RootDir
+npm run build:client
+if ($LASTEXITCODE -ne 0) { throw "فشل بناء الواجهة الأمامية (Vite build)" }
+
+Set-Location (Join-Path $RootDir "client")
+npx cap sync android
+if ($LASTEXITCODE -ne 0) { throw "فشل مزامنة Capacitor Android" }
+
+# Map an ASCII drive letter ONLY for Gradle/AAPT (avoids non-ASCII Arabic folder issues in gradlew.bat)
 $mappedDrive = $null
 foreach ($letter in @('M', 'N', 'P', 'Q', 'R', 'T', 'V', 'W', 'X', 'Y', 'Z')) {
     if (-not (Test-Path "${letter}:\")) {
@@ -81,14 +90,6 @@ foreach ($letter in @('M', 'N', 'P', 'Q', 'R', 'T', 'V', 'W', 'X', 'Y', 'Z')) {
 $workRoot = if ($mappedDrive) { $mappedDrive } else { $RootDir }
 
 try {
-    Set-Location $workRoot
-    npm run build:client
-    if ($LASTEXITCODE -ne 0) { throw "فشل بناء الواجهة الأمامية (Vite build)" }
-
-    Set-Location (Join-Path $workRoot "client")
-    npx cap sync android
-    if ($LASTEXITCODE -ne 0) { throw "فشل مزامنة Capacitor Android" }
-
     Set-Location (Join-Path $workRoot "client\android")
     .\gradlew.bat assembleDebug --no-daemon
     if ($LASTEXITCODE -ne 0) { throw "فشل تجميع ملف الـ APK عبر Gradle" }

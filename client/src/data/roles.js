@@ -260,3 +260,59 @@ export const ROLE_ORDER = ROLE_GROUPS.flatMap((g) => g.roles);
 export function getRoleInfo(roleId) {
   return ROLES[roleId] || ROLES.citizen;
 }
+
+// Smart balanced Mafia role preset based on total player count
+export function getSuggestedRolesForCount(count) {
+  const base = {
+    mafia: 1,
+    godfather: 0,
+    silencer: 0,
+    framer: 0,
+    roleblocker: 0,
+    bomber: 0,
+    traitor: 0,
+    doctor: 1,
+    detective: 1,
+    sniper: 0,
+    bulletproof: 0,
+    bodyguard: 0,
+    jailor: 0,
+    journalist: 0,
+    jester: 0,
+    serial_killer: 0,
+  };
+
+  if (count <= 4) {
+    base.mafia = 1;
+    base.doctor = 1;
+    base.detective = count >= 4 ? 1 : 0;
+  } else if (count <= 6) {
+    base.mafia = 1;
+    base.godfather = count >= 6 ? 1 : 0;
+    base.doctor = 1;
+    base.detective = 1;
+    base.jester = count === 6 ? 1 : 0;
+  } else if (count <= 9) {
+    base.mafia = 1;
+    base.godfather = 1;
+    base.silencer = count >= 8 ? 1 : 0;
+    base.doctor = 1;
+    base.detective = 1;
+    base.sniper = 1;
+    base.bodyguard = count >= 9 ? 1 : 0;
+    base.jester = 1;
+  } else {
+    base.mafia = 1;
+    base.godfather = 1;
+    base.silencer = 1;
+    base.traitor = 1;
+    base.doctor = 1;
+    base.detective = 1;
+    base.sniper = 1;
+    base.bulletproof = 1;
+    base.journalist = count >= 11 ? 1 : 0;
+    base.serial_killer = count >= 12 ? 1 : 0;
+    base.jester = 1;
+  }
+  return base;
+}

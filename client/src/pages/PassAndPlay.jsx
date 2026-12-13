@@ -1,38 +1,34 @@
 import React, { useState, useEffect } from 'react';
 import {
   ArrowRight,
-  UserPlus,
   Trash2,
   Moon,
-  Sun,
   Play,
   Pause,
+  Plus,
   RotateCcw,
-  Skull,
-  HeartPulse,
   Trophy,
+  Vote,
+  Gavel,
+  Sparkles,
+  ScrollText,
 } from 'lucide-react';
-import { ROLES, ROLE_ORDER, getRoleInfo } from '../data/roles';
+import { ROLES, ROLE_GROUPS, ROLE_ORDER, getRoleInfo, getSuggestedRolesForCount } from '../data/roles';
 import RoleCard3D from '../components/RoleCard3D';
 import TimerBar from '../components/TimerBar';
+import PlayerList from '../components/PlayerList';
 import NameAutocompleteInput from '../components/NameAutocompleteInput';
 import NightWizard from '../components/NightWizard';
 import { savePlayerNames } from '../utils/playerSuggestions';
+import * as engine from '../utils/localGameEngine';
 import { sfx } from '../utils/sound';
 
-const MAFIA_TEAM = new Set(['mafia', 'godfather']);
-
-function shuffle(arr) {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
+function cloneRoom(room) {
+  return JSON.parse(JSON.stringify(room));
 }
 
 export default function PassAndPlay({ onBack }) {
-  const [step, setStep] = useState('setup'); // setup | pass | gm | ended
+  const [step, setStep] = useState('setup'); // setup | pass | gm
   const [names, setNames] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('mafia_offline_names') || '[]');
@@ -42,54 +38,60 @@ export default function PassAndPlay({ onBack }) {
     }
   });
   const [newName, setNewName] = useState('');
-  const [roleCounts, setRoleCounts] = useState({
-    mafia: 1,
-    godfather: 0,
-    doctor: 1,
-    detective: 1,
-    sniper: 0,
-    jester: 0,
-  });
-  const [players, setPlayers] = useState([]);
+  const [roleCounts, setRoleCounts] = useState(() => getSuggestedRolesForCount(4));
+  const [discussionSeconds, setDiscussionSeconds] = useState(120);
+  const [votingSeconds, setVotingSeconds] = useState(45);
+  const [room, setRoom] = useState(null);
   const [passIdx, setPassIdx] = useState(0);
-  const [round, setRound] = useState(1);
-  const [gmPhase, setGmPhase] = useState('night'); // night | day
-  const [nightPicks, setNightPicks] = useState({ mafia: null, doctor: null, detective: null, sniper: null });
-  const [nightStepIndex, setNightStepIndex] = useState(0);
-  const [announcement, setAnnouncement] = useState('');
-  const [winner, setWinner] = useState(null);
   const [error, setError] = useState('');
-
-  // Local countdown timer
-  const [timer, setTimer] = useState({ remaining: 120, total: 120, running: false });
+  const [showLogs, setShowLogs] = useState(false);
 
   useEffect(() => {
     localStorage.setItem('mafia_offline_names', JSON.stringify(names));
     savePlayerNames(names);
   }, [names]);
 
+  // Keep screen awake during active offline game
   useEffect(() => {
-    if (!timer.running) return undefined;
+    if (step === 'setup') return undefined;
+    let lock = null;
+    if (navigator?.wakeLock?.request) {
+      navigator.wakeLock.request('screen').then((l) => { lock = l; }).catch(() => {});
+    }
+    return () => {
+      if (lock) lock.release().catch(() => {});
+    };
+  }, [step]);
+
+  // 1-second local countdown timer for discussion, voting & defense
+  useEffect(() => {
+    if (step !== 'gm' || !room?.timer?.running) return undefined;
     const id = setInterval(() => {
-      setTimer((t) => {
-        if (t.remaining <= 1) return { ...t, remaining: 0, running: false };
-        return { ...t, remaining: t.remaining - 1 };
+      setRoom((prev) => {
+        if (!prev || !prev.timer?.running) return prev;
+        const next = cloneRoom(prev);
+        if (next.timer.remaining <= 1) {
+          next.timer.remaining = 0;
+          next.timer.running = false;
+        } else {
+          next.timer.remaining -= 1;
+        }
+        return next;
       });
     }, 1000);
     return () => clearInterval(id);
-  }, [timer.running]);
+  }, [step, room?.timer?.running]);
 
   const addNameByString = (raw) => {
     const clean = String(raw || '').trim();
     if (!clean) return;
-    if (names.includes(clean)) return;
     sfx.click();
     savePlayerNames([clean]);
-    setNames([...names, clean]);
+    setNames((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
   };
 
   const removeName = (idx) => {
-    setNames(names.filter((_, i) => i !== idx));
+    setNames((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const changeRole = (id, delta) => {
@@ -100,145 +102,56 @@ export default function PassAndPlay({ onBack }) {
     }));
   };
 
+  const applySuggestedRoles = () => {
+    sfx.click();
+    setRoleCounts(getSuggestedRolesForCount(names.length));
+  };
+
   const startDistribution = () => {
     setError('');
-    if (names.length < 3) {
-      setError('أضف 3 لاعبين على الأقل.');
-      return;
-    }
-    const pool = [];
-    ROLE_ORDER.forEach((r) => {
-      for (let i = 0; i < (roleCounts[r] || 0); i++) pool.push(r);
-    });
-    const mafiaTotal = (roleCounts.mafia || 0) + (roleCounts.godfather || 0);
-    if (mafiaTotal < 1) {
-      setError('يجب اختيار مافيا واحد على الأقل.');
-      return;
-    }
-    if (pool.length > names.length) {
-      setError('عدد الأدوار المختارة أكبر من عدد اللاعبين.');
-      return;
-    }
-    while (pool.length < names.length) pool.push('citizen');
-
-    const shuffled = shuffle(pool);
-    const assigned = names.map((name, i) => ({
-      id: `p_${i}`,
+    const newRoom = engine.createLocalRoom('المدير');
+    newRoom.settings.roles = { ...newRoom.settings.roles, ...roleCounts };
+    newRoom.settings.discussionSeconds = discussionSeconds;
+    newRoom.settings.votingSeconds = votingSeconds;
+    newRoom.players = names.map((name, i) => ({
+      id: `p_${i}_${Date.now()}`,
       name,
-      role: shuffled[i],
+      connected: true,
+      role: null,
       alive: true,
       sniperUsed: false,
+      readySeen: false,
     }));
 
+    const res = engine.assignRoles(newRoom);
+    if (res.error) {
+      setError(res.error);
+      return;
+    }
+
     sfx.cardFlip();
-    setPlayers(assigned);
+    setRoom(newRoom);
     setPassIdx(0);
-    setRound(1);
-    setGmPhase('night');
-    setAnnouncement('');
-    setWinner(null);
     setStep('pass');
   };
 
-  const checkWin = (list, executedPlayer = null) => {
-    if (executedPlayer && executedPlayer.role === 'jester') {
-      return {
-        title: 'فاز الجوكر! 🃏',
-        reason: `أقنع ${executedPlayer.name} الجميع بإعدامه وفاز وحده!`,
-      };
-    }
-    const alive = list.filter((p) => p.alive);
-    const aliveMafia = alive.filter((p) => MAFIA_TEAM.has(p.role));
-    const aliveOthers = alive.filter((p) => !MAFIA_TEAM.has(p.role));
-    if (aliveMafia.length === 0) {
-      return { title: 'فاز المواطنون! 🛡️', reason: 'تم القضاء على جميع أفراد المافيا.' };
-    }
-    if (aliveMafia.length >= aliveOthers.length) {
-      return { title: 'فازت المافيا! 🔫', reason: 'سيطرت المافيا على المدينة بالكامل.' };
-    }
-    return null;
-  };
-
-  const resolveOfflineNight = () => {
-    const next = players.map((p) => ({ ...p }));
-    const killedNames = [];
-    let saved = false;
-
-    if (nightPicks.mafia) {
-      if (nightPicks.doctor === nightPicks.mafia) {
-        saved = true;
-      } else {
-        const t = next.find((p) => p.id === nightPicks.mafia && p.alive);
-        if (t) {
-          t.alive = false;
-          killedNames.push(t.name);
-        }
-      }
-    }
-
-    if (nightPicks.sniper) {
-      const sniper = next.find((p) => p.role === 'sniper' && p.alive && !p.sniperUsed);
-      const t = next.find((p) => p.id === nightPicks.sniper && p.alive);
-      if (sniper && t) {
-        sniper.sniperUsed = true;
-        if (nightPicks.doctor !== t.id) {
-          t.alive = false;
-          if (!killedNames.includes(t.name)) killedNames.push(t.name);
-        } else {
-          saved = true;
-        }
-      }
-    }
-
-    setPlayers(next);
-    setNightPicks({ mafia: null, doctor: null, detective: null, sniper: null });
-    setNightStepIndex(0);
-
-    if (killedNames.length > 0) {
-      sfx.elimination();
-      setAnnouncement(`استيقظت المدينة على مقتل: ${killedNames.join(' و ')} 💀`);
-    } else {
-      sfx.dawnRise();
-      setAnnouncement(saved ? 'نجح الطبيب في إنقاذ الضحية! لم يمت أحد 🛡️' : 'صباح هادئ! لم يمت أحد الليلة ☀️');
-    }
-
-    const win = checkWin(next);
-    if (win) {
-      sfx.victory();
-      setWinner(win);
-      setStep('ended');
-    } else {
-      setGmPhase('day');
-      setTimer({ remaining: 120, total: 120, running: true });
-    }
-  };
-
-  const toggleAliveOffline = (playerId, isExecution = false) => {
-    sfx.click();
-    let executed = null;
-    const next = players.map((p) => {
-      if (p.id === playerId) {
-        const nextAlive = !p.alive;
-        if (!nextAlive && isExecution) executed = p;
-        return { ...p, alive: nextAlive };
-      }
-      return p;
+  const updateRoom = (mutator) => {
+    setRoom((prev) => {
+      if (!prev) return prev;
+      const next = cloneRoom(prev);
+      mutator(next);
+      return next;
     });
-    setPlayers(next);
-    const win = checkWin(next, executed);
-    if (win) {
-      sfx.victory();
-      setWinner(win);
-      setStep('ended');
-    }
   };
 
   const totalSpecial = ROLE_ORDER.reduce((s, r) => s + (roleCounts[r] || 0), 0);
   const autoCitizens = Math.max(0, names.length - totalSpecial);
-  const alivePlayers = players.filter((p) => p.alive);
+
+  const hostView = room ? engine.getHostState(room, '') : null;
+  const alivePlayers = hostView ? hostView.players.filter((p) => p.alive) : [];
 
   return (
-    <div className="min-h-screen bg-[#0b0d17] pb-20">
+    <div className="min-h-screen bg-[#0b0d17] pb-24">
       <header className="sticky top-0 z-30 bg-[#0b0d17]/90 backdrop-blur-md border-b border-slate-800 px-4 py-3">
         <div className="max-w-xl mx-auto flex items-center justify-between">
           <button
@@ -249,7 +162,19 @@ export default function PassAndPlay({ onBack }) {
             <ArrowRight className="w-4 h-4" /> رجوع
           </button>
           <span className="font-black text-white text-sm">وضع أوفلاين (موبايل واحد)</span>
-          <div className="w-14" />
+          {step === 'gm' ? (
+            <button
+              type="button"
+              onClick={() => setShowLogs((v) => !v)}
+              className={`p-2 rounded-xl border ${
+                showLogs ? 'bg-indigo-600/30 border-indigo-500 text-indigo-300' : 'bg-slate-800 border-slate-700 text-slate-300'
+              }`}
+            >
+              <ScrollText className="w-4 h-4" />
+            </button>
+          ) : (
+            <div className="w-10" />
+          )}
         </div>
       </header>
 
@@ -264,7 +189,19 @@ export default function PassAndPlay({ onBack }) {
         {step === 'setup' && (
           <div className="space-y-5">
             <div className="rounded-3xl bg-slate-900 border border-slate-800 p-4 space-y-3">
-              <h3 className="text-sm font-extrabold text-white">أسماء اللاعبين ({names.length})</h3>
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-extrabold text-white">أسماء اللاعبين ({names.length})</h3>
+                {names.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setNames([])}
+                    className="text-[11px] text-slate-400 hover:text-rose-400"
+                  >
+                    مسح الكل
+                  </button>
+                )}
+              </div>
+
               <NameAutocompleteInput
                 value={newName}
                 onChange={setNewName}
@@ -274,7 +211,7 @@ export default function PassAndPlay({ onBack }) {
                 buttonColor="bg-emerald-600 hover:bg-emerald-500"
               />
 
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2 pt-1">
                 {names.map((n, idx) => (
                   <span
                     key={n}
@@ -290,41 +227,90 @@ export default function PassAndPlay({ onBack }) {
             </div>
 
             <div className="rounded-3xl bg-slate-900 border border-slate-800 p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-extrabold text-white">الأدوار</h3>
-                <span className="text-xs text-slate-400">
-                  المواطنون تلقائياً: <strong className="text-indigo-300">{autoCitizens}</strong>
-                </span>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <h3 className="text-sm font-extrabold text-white">الأدوار</h3>
+                  <span className="text-xs text-slate-400">
+                    المواطنون تلقائياً: <strong className="text-indigo-300">{autoCitizens}</strong>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={applySuggestedRoles}
+                  className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-extrabold flex items-center gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5" /> اقتراح أدوار متوازن
+                </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {ROLE_ORDER.map((id) => {
-                  const r = ROLES[id];
-                  return (
-                    <div key={id} className="rounded-2xl bg-slate-950 border border-slate-800 p-2.5 flex items-center justify-between">
-                      <span className="text-xs font-bold text-white">
-                        {r.emoji} {r.name}
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => changeRole(id, -1)}
-                          className="w-7 h-7 rounded-lg bg-slate-800 text-white font-black"
-                        >
-                          -
-                        </button>
-                        <span className="w-4 text-center text-xs font-black text-white">{roleCounts[id] || 0}</span>
-                        <button
-                          type="button"
-                          onClick={() => changeRole(id, 1)}
-                          className="w-7 h-7 rounded-lg bg-emerald-600 text-white font-black"
-                        >
-                          +
-                        </button>
-                      </div>
+              <div className="space-y-3">
+                {ROLE_GROUPS.map((group) => (
+                  <div key={group.title} className="space-y-1.5">
+                    <div className="text-xs font-extrabold text-slate-400 px-1">{group.title}</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {group.roles.map((id) => {
+                        const r = ROLES[id];
+                        const val = roleCounts[id] || 0;
+                        return (
+                          <div
+                            key={id}
+                            className={`rounded-2xl p-2.5 border flex items-center justify-between ${
+                              val > 0 ? 'bg-slate-800/80 border-slate-700' : 'bg-slate-950/60 border-slate-800/60 opacity-75'
+                            }`}
+                          >
+                            <span className="text-xs font-bold text-white">
+                              {r.emoji} {r.name}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => changeRole(id, -1)}
+                                className="w-7 h-7 rounded-lg bg-slate-900 border border-slate-700 text-white font-black"
+                              >
+                                -
+                              </button>
+                              <span className="w-4 text-center text-xs font-black text-white tabular-nums">{val}</span>
+                              <button
+                                type="button"
+                                onClick={() => changeRole(id, 1)}
+                                className="w-7 h-7 rounded-lg bg-emerald-600 text-white font-black"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
-                  );
-                })}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="rounded-2xl bg-slate-900 border border-slate-800 p-3 text-center">
+                <div className="text-[11px] text-slate-400 mb-1">وقت النقاش (ثانية)</div>
+                <input
+                  type="number"
+                  min={15}
+                  max={600}
+                  step={15}
+                  value={discussionSeconds}
+                  onChange={(e) => setDiscussionSeconds(Number(e.target.value) || 60)}
+                  className="w-full bg-transparent text-center font-black text-white text-base focus:outline-none"
+                />
+              </div>
+              <div className="rounded-2xl bg-slate-900 border border-slate-800 p-3 text-center">
+                <div className="text-[11px] text-slate-400 mb-1">وقت التصويت (ثانية)</div>
+                <input
+                  type="number"
+                  min={15}
+                  max={300}
+                  step={5}
+                  value={votingSeconds}
+                  onChange={(e) => setVotingSeconds(Number(e.target.value) || 45)}
+                  className="w-full bg-transparent text-center font-black text-white text-base focus:outline-none"
+                />
               </div>
             </div>
 
@@ -333,248 +319,445 @@ export default function PassAndPlay({ onBack }) {
               onClick={startDistribution}
               className="w-full py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-base shadow-lg transition"
             >
-              🎲 توزيع الأدوار وتمرير الموبايل
+              🎲 توزيع الأدوار وتمرير الموبايل ({names.length} لاعبين)
             </button>
           </div>
         )}
 
         {/* ==================== PASS PHONE TO REVEAL ==================== */}
-        {step === 'pass' && players[passIdx] && (
-          <div className="space-y-5 text-center">
-            <div className="rounded-3xl bg-slate-900 border border-slate-800 p-4">
-              <div className="text-xs text-slate-400">
-                اللاعب {passIdx + 1} من {players.length}
+        {step === 'pass' && room && room.players[passIdx] && (() => {
+          const curP = room.players[passIdx];
+          const canSeeMafia = engine.MAFIA_KILLING_ROLES.has(curP.role) || curP.role === 'traitor';
+          const allies = canSeeMafia
+            ? room.players.filter((p) => p.id !== curP.id && engine.MAFIA_KILLING_ROLES.has(p.role))
+            : [];
+
+          return (
+            <div className="space-y-5 text-center">
+              <div className="rounded-3xl bg-slate-900 border border-slate-800 p-4">
+                <div className="text-xs text-slate-400">
+                  اللاعب {passIdx + 1} من {room.players.length}
+                </div>
+                <h2 className="text-2xl font-black text-white mt-1">
+                  مرّر الموبايل إلى: <span className="text-emerald-400">{curP.name}</span>
+                </h2>
               </div>
-              <h2 className="text-2xl font-black text-white mt-1">
-                مرّر الموبايل إلى: <span className="text-emerald-400">{players[passIdx].name}</span>
-              </h2>
-            </div>
 
-            <RoleCard3D
-              key={players[passIdx].id}
-              roleId={players[passIdx].role}
-              mafiaAllies={
-                MAFIA_TEAM.has(players[passIdx].role)
-                  ? players.filter((p) => p.id !== players[passIdx].id && MAFIA_TEAM.has(p.role))
-                  : []
-              }
-            />
+              <RoleCard3D key={curP.id} roleId={curP.role} mafiaAllies={allies} />
 
-            <button
-              type="button"
-              onClick={() => {
-                sfx.click();
-                if (passIdx + 1 < players.length) {
-                  setPassIdx(passIdx + 1);
-                } else {
-                  sfx.nightFall();
-                  setStep('gm');
-                }
-              }}
-              className="w-full py-4 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-black text-base transition"
-            >
-              {passIdx + 1 < players.length ? 'شفت دوري — مرّر للاعب التالي' : 'الكل شاف دوره — افتح لوحة المدير'}
-            </button>
-          </div>
-        )}
-
-        {/* ==================== OFFLINE GM BOARD ==================== */}
-        {step === 'gm' && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between rounded-2xl bg-slate-900 border border-slate-800 px-4 py-3">
-              <span className="text-sm font-black text-white">
-                {gmPhase === 'night' ? `🌙 الليلة رقم ${round}` : `☀️ نهار الجولة ${round}`}
-              </span>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  if (passIdx + 1 < room.players.length) {
+                    setPassIdx(passIdx + 1);
+                  } else {
                     sfx.nightFall();
-                    setGmPhase('night');
-                    setTimer((t) => ({ ...t, running: false }));
-                  }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold ${
-                    gmPhase === 'night' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-400'
-                  }`}
-                >
-                  ليل
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    sfx.dawnRise();
-                    setGmPhase('day');
-                  }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold ${
-                    gmPhase === 'day' ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-400'
-                  }`}
-                >
-                  نهار
-                </button>
-              </div>
+                    updateRoom((r) => engine.startNight(r));
+                    setStep('gm');
+                  }
+                }}
+                className="w-full py-4 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-black text-base transition"
+              >
+                {passIdx + 1 < room.players.length ? 'شفت دوري — مرّر للاعب التالي' : 'الكل شاف دوره — ابدأ الليلة الأولى 🌙'}
+              </button>
             </div>
+          );
+        })()}
 
-            {announcement && (
-              <div className="rounded-2xl bg-amber-500/15 border border-amber-500/40 px-4 py-3 text-sm font-extrabold text-amber-200 text-center">
-                {announcement}
+        {/* ==================== OFFLINE FULL GM FLOW ==================== */}
+        {step === 'gm' && hostView && (
+          <div className="space-y-4">
+            {showLogs && (
+              <div className="rounded-3xl bg-slate-900 border border-slate-800 p-4 space-y-2 max-h-56 overflow-y-auto">
+                <div className="text-xs font-extrabold text-indigo-300 mb-1">سجل أحداث الجولة</div>
+                {hostView.logs.map((l) => (
+                  <div key={l.id} className="text-xs text-slate-300 flex items-center justify-between border-b border-slate-800/60 pb-1.5">
+                    <span>{l.text}</span>
+                    <span className="text-[10px] text-slate-500 shrink-0 mr-2">{l.time}</span>
+                  </div>
+                ))}
               </div>
             )}
 
-            {gmPhase === 'night' ? (() => {
-              const queue = [];
-              if (players.some((p) => MAFIA_TEAM.has(p.role) && p.alive)) queue.push('mafia');
-              if (players.some((p) => p.role === 'doctor' && p.alive)) queue.push('doctor');
-              if (players.some((p) => p.role === 'detective' && p.alive)) queue.push('detective');
-              if (players.some((p) => p.role === 'sniper' && p.alive && !p.sniperUsed)) queue.push('sniper');
-
-              const safeIdx = Math.min(nightStepIndex, Math.max(0, queue.length - 1));
-              const curRole = queue[safeIdx];
-              const detectiveTarget = nightPicks.detective
-                ? players.find((p) => p.id === nightPicks.detective)
-                : null;
-              const detectiveResult = detectiveTarget
-                ? {
-                    targetId: detectiveTarget.id,
-                    targetName: detectiveTarget.name,
-                    isMafia: detectiveTarget.role === 'mafia',
+            {(hostView.phase === 'discussion' || hostView.phase === 'voting' || hostView.phase === 'defense') && (
+              <div className="space-y-2">
+                <TimerBar
+                  timer={hostView.timer}
+                  label={
+                    hostView.phase === 'discussion'
+                      ? 'وقت المناقشة'
+                      : hostView.phase === 'defense'
+                      ? 'وقت التبرئة (نصف دقيقة)'
+                      : 'وقت التصويت'
                   }
-                : null;
-
-              return (
-                <NightWizard
-                  queue={queue}
-                  stepIndex={safeIdx}
-                  alivePlayers={alivePlayers}
-                  selectedTargetId={curRole ? nightPicks[curRole] : null}
-                  detectiveResult={detectiveResult}
-                  onSelectTarget={(targetId) =>
-                    setNightPicks((prev) => ({ ...prev, [curRole]: targetId }))
-                  }
-                  onPrev={() => setNightStepIndex((i) => Math.max(0, i - 1))}
-                  onSkip={() => {
-                    setNightPicks((prev) => ({ ...prev, [curRole]: null }));
-                    if (safeIdx + 1 < queue.length) setNightStepIndex(safeIdx + 1);
-                    else resolveOfflineNight();
-                  }}
-                  onNext={() => {
-                    if (safeIdx + 1 < queue.length) setNightStepIndex(safeIdx + 1);
-                    else resolveOfflineNight();
-                  }}
                 />
-              );
-            })() : (
-              <div className="space-y-3">
-                <TimerBar timer={timer} label="مؤقت النقاش والتصويت" />
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={() => setTimer((t) => ({ ...t, running: !t.running }))}
-                    className="flex-1 py-2.5 rounded-xl bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                    onClick={() => updateRoom((r) => { r.timer.running = !r.timer.running; })}
+                    className="flex-1 py-2 rounded-xl bg-slate-800 text-xs font-bold text-white flex items-center justify-center gap-1.5"
                   >
-                    {timer.running ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                    {timer.running ? 'إيقاف' : 'تشغيل'}
+                    {hostView.timer.running ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                    <span>{hostView.timer.running ? 'إيقاف مؤقت' : 'استئناف'}</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => setTimer({ remaining: 120, total: 120, running: true })}
-                    className="px-4 py-2.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold"
+                    onClick={() => updateRoom((r) => {
+                      r.timer.remaining += 30;
+                      r.timer.total = Math.max(r.timer.total, r.timer.remaining);
+                    })}
+                    className="px-4 py-2 rounded-xl bg-slate-800 text-xs font-bold text-emerald-300 flex items-center gap-1"
                   >
-                    إعادة 2:00
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      sfx.nightFall();
-                      setRound((r) => r + 1);
-                      setNightStepIndex(0);
-                      setNightPicks({ mafia: null, doctor: null, detective: null, sniper: null });
-                      setGmPhase('night');
-                      setTimer((t) => ({ ...t, running: false }));
-                    }}
-                    className="px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-black"
-                  >
-                    الليلة التالية 🌙
+                    <Plus className="w-3.5 h-3.5" /> 30 ثانية
                   </button>
                 </div>
               </div>
             )}
 
-            {/* Players list with secret GM roles & quick eliminate/revive */}
-            <div className="space-y-2">
-              <div className="text-xs font-bold text-slate-400">
-                قائمة اللاعبين (اضغط على الجمجمة لإعدام/إقصاء لاعب بالتصويت)
-              </div>
-              {players.map((p) => {
-                const role = getRoleInfo(p.role);
-                return (
-                  <div
-                    key={p.id}
-                    className={`rounded-2xl p-3 border flex items-center justify-between ${
-                      p.alive ? 'bg-slate-900 border-slate-800' : 'bg-slate-950/60 border-slate-800/60 opacity-60'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="text-2xl">{role.emoji}</span>
-                      <div>
-                        <div className={`text-sm font-bold ${p.alive ? 'text-white' : 'line-through text-slate-400'}`}>
-                          {p.name}
-                        </div>
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${role.badge}`}>
-                          {role.name}
-                        </span>
+            {/* NIGHT */}
+            {hostView.phase === 'night' && (() => {
+              const na = hostView.nightActions || {};
+              const curRole = na.currentRole;
+              const targetMap = {
+                mafia: na.computedMafiaTarget,
+                jailor: na.jailorTarget,
+                roleblocker: na.roleblockerTarget,
+                framer: na.framerTarget,
+                silencer: na.silencerTarget,
+                serial_killer: na.serialKillerTarget,
+                doctor: na.doctorTarget,
+                bodyguard: na.bodyguardTarget,
+                detective: na.detectiveTarget,
+                sniper: na.sniperTarget,
+                impersonator: na.impersonatorTarget,
+              };
+
+              return (
+                <div className="space-y-4">
+                  {hostView.pendingNightReminders?.length > 0 && (
+                    <div className="rounded-3xl bg-amber-500/20 border-2 border-amber-400 p-4 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-black text-amber-200">🔔 تذكير مهم للمدير</span>
+                        <button
+                          type="button"
+                          onClick={() => updateRoom((r) => { r.pendingNightReminders = []; })}
+                          className="px-3 py-1 rounded-xl bg-amber-500 text-slate-950 text-xs font-black"
+                        >
+                          تم ✓
+                        </button>
                       </div>
+                      {hostView.pendingNightReminders.map((rem) => {
+                        const nr = getRoleInfo(rem.newRole);
+                        return (
+                          <div key={rem.playerId} className="text-xs text-white font-bold">
+                            أخبر المنتحل (<strong>{rem.playerName}</strong>) أن شخصيته أصبحت الآن: {nr.emoji} {nr.name}!
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <NightWizard
+                    queue={na.queue || []}
+                    stepIndex={na.stepIndex || 0}
+                    alivePlayers={alivePlayers}
+                    selectedTargetId={targetMap[curRole] || null}
+                    selectedTargetIds={na.journalistTargets || []}
+                    detectiveResult={na.detectiveResult}
+                    journalistResult={na.journalistResult}
+                    onSelectTarget={(targetId) =>
+                      updateRoom((r) => {
+                        const act = r.nightActions;
+                        const simpleMap = {
+                          mafia: 'mafiaTarget',
+                          jailor: 'jailorTarget',
+                          roleblocker: 'roleblockerTarget',
+                          framer: 'framerTarget',
+                          silencer: 'silencerTarget',
+                          serial_killer: 'serialKillerTarget',
+                          doctor: 'doctorTarget',
+                          bodyguard: 'bodyguardTarget',
+                          sniper: 'sniperTarget',
+                          impersonator: 'impersonatorTarget',
+                        };
+                        if (simpleMap[curRole]) {
+                          act[simpleMap[curRole]] = targetId || null;
+                          if (curRole === 'impersonator') {
+                            const imp = r.players.find((p) => p.role === 'impersonator' && p.alive);
+                            if (imp) imp.impersonatorTargetId = targetId || null;
+                          }
+                        } else if (curRole === 'detective') {
+                          act.detectiveTarget = targetId || null;
+                          if (targetId) {
+                            const t = r.players.find((p) => p.id === targetId);
+                            if (t) act.detectiveResult = engine.computeDetectiveResult(r, t);
+                          } else {
+                            act.detectiveResult = null;
+                          }
+                        } else if (curRole === 'journalist') {
+                          if (!targetId) {
+                            act.journalistTargets = [];
+                            act.journalistResult = null;
+                          } else {
+                            let list = [...(act.journalistTargets || [])];
+                            if (list.includes(targetId)) list = list.filter((id) => id !== targetId);
+                            else if (list.length >= 2) list = [list[1], targetId];
+                            else list.push(targetId);
+                            act.journalistTargets = list;
+                            act.journalistResult =
+                              list.length === 2 ? engine.computeJournalistResult(r, list[0], list[1]) : null;
+                          }
+                        }
+                      })
+                    }
+                    onPrev={() =>
+                      updateRoom((r) => {
+                        r.nightActions.stepIndex = Math.max(0, r.nightActions.stepIndex - 1);
+                      })
+                    }
+                    onSkip={() =>
+                      updateRoom((r) => {
+                        const act = r.nightActions;
+                        const q = act.queue || [];
+                        if (act.stepIndex + 1 < q.length) act.stepIndex += 1;
+                        else {
+                          engine.resolveNight(r);
+                          if (r.phase === 'ended') sfx.victory();
+                          else if (r.lastAnnouncement?.killed?.length) sfx.elimination();
+                          else sfx.dawnRise();
+                        }
+                      })
+                    }
+                    onNext={() =>
+                      updateRoom((r) => {
+                        const act = r.nightActions;
+                        const q = act.queue || [];
+                        if (act.stepIndex + 1 < q.length) act.stepIndex += 1;
+                        else {
+                          engine.resolveNight(r);
+                          if (r.phase === 'ended') sfx.victory();
+                          else if (r.lastAnnouncement?.killed?.length) sfx.elimination();
+                          else sfx.dawnRise();
+                        }
+                      })
+                    }
+                  />
+                </div>
+              );
+            })()}
+
+            {/* DAWN */}
+            {hostView.phase === 'dawn' && (
+              <div className="space-y-4">
+                <div className="rounded-3xl bg-slate-900 border border-amber-500/30 p-5 text-center space-y-2">
+                  <div className="text-3xl">☀️</div>
+                  <h2 className="text-lg font-black text-white">{hostView.lastAnnouncement?.message}</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => updateRoom((r) => engine.startDiscussion(r))}
+                  className="w-full py-4 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-black text-base"
+                >
+                  💬 بدء وقت المناقشة ({hostView.settings.discussionSeconds} ثانية)
+                </button>
+                <PlayerList
+                  players={hostView.players}
+                  isHost
+                  onHostToggleAlive={(pid) => updateRoom((r) => {
+                    const p = r.players.find((x) => x.id === pid);
+                    if (p) {
+                      p.alive = !p.alive;
+                      if (!p.alive) engine.checkImpersonatorTransforms(r);
+                    }
+                  })}
+                />
+              </div>
+            )}
+
+            {/* DISCUSSION */}
+            {hostView.phase === 'discussion' && (
+              <div className="space-y-4">
+                <button
+                  type="button"
+                  onClick={() => updateRoom((r) => engine.startVoting(r))}
+                  className="w-full py-4 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-black text-base flex items-center justify-center gap-2 shadow-lg"
+                >
+                  <Vote className="w-5 h-5" /> إنهاء النقاش وبدء التصويت الآن
+                </button>
+                <PlayerList
+                  players={hostView.players}
+                  isHost
+                  onHostToggleAlive={(pid) => updateRoom((r) => {
+                    const p = r.players.find((x) => x.id === pid);
+                    if (p) p.alive = !p.alive;
+                  })}
+                />
+              </div>
+            )}
+
+            {/* VOTING */}
+            {hostView.phase === 'voting' && (() => {
+              const majorityNeeded = Math.floor(alivePlayers.length / 2) + 1;
+              return (
+                <div className="space-y-4">
+                  <div className="rounded-3xl bg-slate-900 border border-rose-500/30 p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <div className="text-sm font-extrabold text-white">
+                          {hostView.votingRound > 1 ? `التصويت رقم ${hostView.votingRound} (بعد التبرئة)` : 'التصويت الأول'} • الأصوات: {hostView.votes.totalVoted}
+                        </div>
+                        <div className="text-[11px] text-amber-300 font-bold mt-0.5">
+                          المطلوب لأكثر من النصف: {majorityNeeded} أصوات على الأقل
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => updateRoom((r) => { r.votes = {}; r.hostVoteAdjustments = {}; })}
+                        className="px-2.5 py-1.5 rounded-xl bg-slate-800 text-xs text-slate-300 hover:text-rose-300 flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> تصفير
+                      </button>
+                    </div>
+
+                    <div className="rounded-2xl bg-slate-950/80 border border-slate-800 px-3 py-2 text-[11px] text-slate-300 flex items-center justify-between">
+                      <span>👆 ضغطة واحدة = <strong className="text-emerald-400">+1 صوت</strong></span>
+                      <span>👆👆 ضغطتان متتاليتان = <strong className="text-rose-400">-1 صوت</strong></span>
                     </div>
 
                     <button
                       type="button"
-                      onClick={() => toggleAliveOffline(p.id, gmPhase === 'day')}
-                      className={`p-2 rounded-xl border ${
-                        p.alive
-                          ? 'bg-slate-800 border-slate-700 text-rose-400'
-                          : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
-                      }`}
+                      onClick={() => updateRoom((r) => {
+                        engine.tallyVotes(r);
+                        if (r.phase === 'ended') sfx.victory();
+                        else if (r.lastAnnouncement?.killed?.length) sfx.elimination();
+                      })}
+                      className="w-full py-3.5 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-black text-sm flex items-center justify-center gap-2 shadow-lg"
                     >
-                      {p.alive ? <Skull className="w-4 h-4" /> : <HeartPulse className="w-4 h-4" />}
+                      <Gavel className="w-4 h-4" />
+                      <span>{hostView.votingRound > 1 ? 'فرز الأصوات وتنفيذ الحكم' : 'فرز الأصوات (بدء التبرئة)'}</span>
                     </button>
                   </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
 
-        {/* ==================== ENDED ==================== */}
-        {step === 'ended' && (
-          <div className="space-y-4">
-            <div className="rounded-3xl bg-gradient-to-br from-amber-500/20 via-rose-900/30 to-slate-900 border border-amber-400/40 p-6 text-center space-y-2">
-              <Trophy className="w-12 h-12 text-amber-400 mx-auto" />
-              <h2 className="text-2xl font-black text-white">{winner?.title}</h2>
-              <p className="text-sm text-slate-300">{winner?.reason}</p>
-            </div>
+                  <PlayerList
+                    players={hostView.players}
+                    isHost
+                    selectable
+                    majorityNeeded={majorityNeeded}
+                    voteCounts={hostView.votes.counts}
+                    onSelect={(targetId) => {
+                      sfx.click();
+                      updateRoom((r) => {
+                        r.hostVoteAdjustments[targetId] = (Number(r.hostVoteAdjustments[targetId]) || 0) + 1;
+                      });
+                    }}
+                    onDoubleSelect={(targetId) => {
+                      sfx.click();
+                      updateRoom((r) => {
+                        const cur = Number(r.hostVoteAdjustments[targetId]) || 0;
+                        if (cur > 0) r.hostVoteAdjustments[targetId] = cur - 1;
+                      });
+                    }}
+                  />
+                </div>
+              );
+            })()}
 
-            <button
-              type="button"
-              onClick={() => setStep('setup')}
-              className="w-full py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-base flex items-center justify-center gap-2"
-            >
-              <RotateCcw className="w-5 h-5" /> جولة جديدة
-            </button>
+            {/* DEFENSE (30s) */}
+            {hostView.phase === 'defense' && (
+              <div className="space-y-4">
+                <div className="rounded-3xl bg-gradient-to-b from-amber-950/70 via-slate-900 to-slate-950 border border-amber-500/40 p-6 text-center space-y-2">
+                  <div className="text-4xl">⚖️</div>
+                  <div className="text-xs font-extrabold text-amber-300">نصف دقيقة للتبرئة والدفاع عن النفس</div>
+                  <h2 className="text-2xl font-black text-white">{hostView.defenseTarget?.name}</h2>
+                  <p className="text-xs text-slate-300">
+                    حصل على <strong className="text-rose-300">{hostView.defenseTarget?.votes} أصوات</strong> — الآن دوره يدافع عن نفسه.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => updateRoom((r) => engine.startVoting(r, true))}
+                  className="w-full py-4 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-black text-sm flex items-center justify-center gap-2"
+                >
+                  <Vote className="w-5 h-5" /> تخطي / العودة للتصويت الثاني (بنفس الأصوات)
+                </button>
+                <PlayerList players={hostView.players} isHost voteCounts={hostView.votes.counts} />
+              </div>
+            )}
 
-            <div className="space-y-2">
-              {players.map((p) => {
-                const r = getRoleInfo(p.role);
-                return (
-                  <div key={p.id} className="rounded-2xl bg-slate-900 border border-slate-800 p-3 flex items-center justify-between">
-                    <span className="font-bold text-white text-sm">
-                      {p.alive ? '🟢' : '💀'} {p.name}
-                    </span>
-                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${r.badge}`}>
-                      {r.emoji} {r.name}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+            {/* BOMBER REVENGE */}
+            {hostView.phase === 'bomber_revenge' && (
+              <div className="space-y-4">
+                <div className="rounded-3xl bg-gradient-to-b from-orange-950/80 via-rose-950/60 to-slate-950 border border-orange-500/50 p-5 text-center space-y-2">
+                  <div className="text-4xl">💣</div>
+                  <h2 className="text-xl font-black text-white">انتقام الانتحاري!</h2>
+                  <p className="text-xs text-orange-200">
+                    اضغط على لاعب حي ليفجّره {hostView.bomberRevengePending?.bomberName} معه، أو تخطي.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => updateRoom((r) => engine.resolveBomberRevenge(r, null))}
+                    className="mt-2 px-4 py-2 rounded-xl bg-slate-800 text-xs font-bold text-slate-300"
+                  >
+                    تخطي التفجير
+                  </button>
+                </div>
+                <PlayerList
+                  players={hostView.players}
+                  isHost
+                  selectable
+                  onSelect={(targetId) => {
+                    sfx.elimination();
+                    updateRoom((r) => {
+                      engine.resolveBomberRevenge(r, targetId);
+                      if (r.phase === 'ended') sfx.victory();
+                    });
+                  }}
+                />
+              </div>
+            )}
+
+            {/* EXECUTION RESULT */}
+            {hostView.phase === 'execution' && (
+              <div className="space-y-4">
+                <div className="rounded-3xl bg-slate-900 border border-slate-700 p-5 text-center">
+                  <h2 className="text-lg font-black text-white">{hostView.lastAnnouncement?.message}</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sfx.nightFall();
+                    updateRoom((r) => {
+                      r.round += 1;
+                      engine.startNight(r);
+                    });
+                  }}
+                  className="w-full py-4 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-base flex items-center justify-center gap-2"
+                >
+                  <Moon className="w-5 h-5" /> بدء الليلة رقم {hostView.round + 1}
+                </button>
+                <PlayerList players={hostView.players} isHost />
+              </div>
+            )}
+
+            {/* ENDED */}
+            {hostView.phase === 'ended' && (
+              <div className="space-y-4">
+                <div className="rounded-3xl bg-gradient-to-br from-amber-500/20 via-rose-900/30 to-slate-900 border border-amber-400/40 p-6 text-center space-y-2">
+                  <Trophy className="w-12 h-12 text-amber-400 mx-auto" />
+                  <h2 className="text-2xl font-black text-white">{hostView.winner?.title}</h2>
+                  <p className="text-sm text-slate-300">{hostView.winner?.reason}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setStep('setup')}
+                  className="w-full py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-base flex items-center justify-center gap-2"
+                >
+                  <RotateCcw className="w-5 h-5" /> جولة جديدة
+                </button>
+                <PlayerList players={hostView.players} isHost />
+              </div>
+            )}
           </div>
         )}
       </main>
