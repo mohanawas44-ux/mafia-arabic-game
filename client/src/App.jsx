@@ -146,26 +146,52 @@ export default function App() {
 
   // Auto-reconnect if player or host refreshed page during an active game
   useEffect(() => {
-    if (initialRoomCode) return; // prioritize fresh QR join
-    try {
-      const saved = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
-      if (!saved || !saved.code) return;
-      const sock = getSocket();
-      setSocket(sock);
-      bindSocket(sock);
+    let cancelled = false;
+    (async () => {
+      try {
+        const saved = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+        if (!saved || !saved.code) return;
+        // If user scanned a DIFFERENT room QR code, let them join the new room instead
+        if (initialRoomCode && initialRoomCode !== saved.code) return;
 
-      if (saved.isHost && saved.hostToken) {
-        sock.emit('host:reconnect', { code: saved.code, hostToken: saved.hostToken }, (res) => {
-          if (!res?.ok) localStorage.removeItem(SESSION_KEY);
-        });
-      } else if (!saved.isHost && saved.playerId) {
-        sock.emit('player:join', { code: saved.code, name: saved.name, playerId: saved.playerId }, (res) => {
-          if (!res?.ok) localStorage.removeItem(SESSION_KEY);
-        });
+        if (saved.isHost && saved.hostToken) {
+          const sock = getSocket();
+          if (cancelled) return;
+          setSocket(sock);
+          bindSocket(sock);
+          sock.emit('host:reconnect', { code: saved.code, hostToken: saved.hostToken }, (res) => {
+            if (!res?.ok) localStorage.removeItem(SESSION_KEY);
+          });
+        } else if (!saved.isHost && (saved.playerId || saved.name)) {
+          let sock;
+          if (saved.mode === 'local') {
+            sock = createLocalGuestSocket(saved.serverUrl || window.location.origin);
+          } else if (saved.mode === 'cloud') {
+            sock = await createCloudGuestSocket(saved.code);
+          } else {
+            sock = getSocket(saved.serverUrl || undefined);
+          }
+          if (cancelled) {
+            sock.disconnect();
+            return;
+          }
+          setSocket(sock);
+          bindSocket(sock);
+          sock.emit(
+            'player:join',
+            { code: saved.code, name: saved.name, playerId: saved.playerId },
+            (res) => {
+              if (!res?.ok) localStorage.removeItem(SESSION_KEY);
+            }
+          );
+        }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
-    }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [bindSocket, initialRoomCode]);
 
   const handleCreateRoom = async (hostName) => {
@@ -232,10 +258,17 @@ export default function App() {
     setLoading(true);
 
     let sock;
+    const mode = isLocalGuestMode
+      ? 'local'
+      : isCloudGuestMode || shouldUseCloudRelay()
+      ? 'cloud'
+      : 'socket';
+    const guestServerUrl = deepLinkServerUrl || (mode === 'local' ? window.location.origin : '');
+
     try {
-      if (isLocalGuestMode) {
-        sock = createLocalGuestSocket(deepLinkServerUrl || window.location.origin);
-      } else if (isCloudGuestMode || shouldUseCloudRelay()) {
+      if (mode === 'local') {
+        sock = createLocalGuestSocket(guestServerUrl);
+      } else if (mode === 'cloud') {
         sock = await createCloudGuestSocket(code);
       } else {
         sock = getSocket(deepLinkServerUrl || undefined);
@@ -267,7 +300,14 @@ export default function App() {
       if (res?.ok) {
         localStorage.setItem(
           SESSION_KEY,
-          JSON.stringify({ isHost: false, code, name, playerId: res.playerId })
+          JSON.stringify({
+            isHost: false,
+            mode,
+            serverUrl: guestServerUrl,
+            code,
+            name,
+            playerId: res.playerId,
+          })
         );
         // Clean ?room= from URL after joining
         if (window.location.search) {

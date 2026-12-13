@@ -145,7 +145,15 @@ io.on('connection', (socket) => {
       return;
     }
 
-    // Reconnect existing player
+    const normName = (s) =>
+      String(s || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[أإآ]/g, 'ا')
+        .replace(/ة/g, 'ه')
+        .replace(/ى/g, 'ي');
+
+    // 1. Reconnect existing player by playerId
     if (playerId) {
       const existing = room.players.find((p) => p.id === playerId);
       if (existing) {
@@ -160,18 +168,32 @@ io.on('connection', (socket) => {
       }
     }
 
+    // 2. Reconnect existing player by same name (especially after page refresh mid-game!)
+    const existingByName = cleanName
+      ? room.players.find((p) => normName(p.name) === normName(cleanName))
+      : null;
+
+    if (existingByName) {
+      if (room.phase !== 'lobby' || !existingByName.connected) {
+        existingByName.socketId = socket.id;
+        existingByName.connected = true;
+        socket.data = { roomCode: room.code, isHost: false, playerId: existingByName.id };
+        socket.join(room.code);
+        if (cb) cb({ ok: true, playerId: existingByName.id });
+        broadcastRoom(room);
+        return;
+      }
+      if (cb) cb({ ok: false, error: 'هذا الاسم مستخدم بالفعل في الغرفة.' });
+      return;
+    }
+
     if (room.phase !== 'lobby') {
-      if (cb) cb({ ok: false, error: 'اللعبة بدأت بالفعل! انتظر الجولة القادمة.' });
+      if (cb) cb({ ok: false, error: 'اللعبة بدأت بالفعل! أدخل نفس اسمك السابق للعودة أو انتظر الجولة القادمة.' });
       return;
     }
 
     if (!cleanName || cleanName.length < 2) {
       if (cb) cb({ ok: false, error: 'اكتب اسمك (حرفين على الأقل).' });
-      return;
-    }
-
-    if (room.players.some((p) => p.name.toLowerCase() === cleanName.toLowerCase())) {
-      if (cb) cb({ ok: false, error: 'هذا الاسم مستخدم بالفعل في الغرفة.' });
       return;
     }
 

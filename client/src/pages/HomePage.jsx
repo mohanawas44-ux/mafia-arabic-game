@@ -401,6 +401,21 @@ export default function HomePage({
               حفظ الإعداد
             </button>
 
+            {serverUrl && (
+              <button
+                type="button"
+                onClick={() => {
+                  setServerUrl('');
+                  saveServerUrl('');
+                  sfx.click();
+                  setMode('menu');
+                }}
+                className="w-full py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-xs transition"
+              >
+                🌐 استخدام السحابة التلقائية (مسح الرابط المحلي)
+              </button>
+            )}
+
             <div className="pt-2 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
               <span>إصدار التطبيق الحالي: <strong className="text-white">v{APP_VERSION}</strong></span>
               {updateInfo?.downloadUrl && (

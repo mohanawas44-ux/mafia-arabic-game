@@ -116,18 +116,37 @@ export async function createCloudHostSocket(hostName = 'المدير') {
 
     if (event === 'player:join') {
       const cleanName = String(payload.name || '').trim();
-      if (payload.playerId && room.players.some((p) => p.id === payload.playerId)) {
-        const existing = room.players.find((p) => p.id === payload.playerId);
-        existing.connected = true;
-        if (cleanName && room.phase === 'lobby') existing.name = cleanName;
-        response = { ok: true, playerId: existing.id };
+      const normName = (s) =>
+        String(s || '')
+          .trim()
+          .toLowerCase()
+          .replace(/[أإآ]/g, 'ا')
+          .replace(/ة/g, 'ه')
+          .replace(/ى/g, 'ي');
+
+      const existingById = payload.playerId
+        ? room.players.find((p) => p.id === payload.playerId)
+        : null;
+      const existingByName = cleanName
+        ? room.players.find((p) => normName(p.name) === normName(cleanName))
+        : null;
+
+      if (existingById) {
+        existingById.connected = true;
+        if (cleanName && room.phase === 'lobby') existingById.name = cleanName;
+        response = { ok: true, playerId: existingById.id };
         shouldBroadcast = true;
+      } else if (existingByName && (room.phase !== 'lobby' || !existingByName.connected)) {
+        // Reclaim seat mid-game (e.g. after browser refresh!)
+        existingByName.connected = true;
+        response = { ok: true, playerId: existingByName.id };
+        shouldBroadcast = true;
+      } else if (existingByName) {
+        response = { ok: false, error: 'هذا الاسم مستخدم بالفعل في الغرفة.' };
       } else if (room.phase !== 'lobby') {
-        response = { ok: false, error: 'اللعبة بدأت بالفعل! انتظر الجولة القادمة.' };
+        response = { ok: false, error: 'اللعبة بدأت بالفعل! أدخل نفس اسمك السابق للعودة أو انتظر الجولة القادمة.' };
       } else if (!cleanName || cleanName.length < 2) {
         response = { ok: false, error: 'اكتب اسمك (حرفين على الأقل).' };
-      } else if (room.players.some((p) => p.name.toLowerCase() === cleanName.toLowerCase())) {
-        response = { ok: false, error: 'هذا الاسم مستخدم بالفعل في الغرفة.' };
       } else {
         const newPlayer = {
           id: engine.createPlayerId(),

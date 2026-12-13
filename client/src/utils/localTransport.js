@@ -83,17 +83,35 @@ export async function createLocalHotspotHostSocket(hostName = 'المدير') {
       if (event === 'player:join') {
         const cleanCode = String(payload.code || '').trim();
         const cleanName = String(payload.name || '').trim();
+        const normName = (s) =>
+          String(s || '')
+            .trim()
+            .toLowerCase()
+            .replace(/[أإآ]/g, 'ا')
+            .replace(/ة/g, 'ه')
+            .replace(/ى/g, 'ي');
+
+        const existingById = payload.playerId
+          ? room.players.find((p) => p.id === payload.playerId)
+          : null;
+        const existingByName = cleanName
+          ? room.players.find((p) => normName(p.name) === normName(cleanName))
+          : null;
+
         if (cleanCode !== room.code) {
           response = { ok: false, error: 'كود الغرفة غير صحيح.' };
-        } else if (payload.playerId && room.players.some((p) => p.id === payload.playerId)) {
-          const existing = room.players.find((p) => p.id === payload.playerId);
-          response = { ok: true, playerId: existing.id };
+        } else if (existingById) {
+          response = { ok: true, playerId: existingById.id };
+          broadcastAll();
+        } else if (existingByName && room.phase !== 'lobby') {
+          // Allow rejoining mid-game by same name after page refresh
+          response = { ok: true, playerId: existingByName.id };
           broadcastAll();
         } else if (room.phase !== 'lobby') {
-          response = { ok: false, error: 'اللعبة بدأت بالفعل! انتظر الجولة القادمة.' };
+          response = { ok: false, error: 'اللعبة بدأت بالفعل! أدخل نفس اسمك السابق للعودة أو انتظر الجولة القادمة.' };
         } else if (!cleanName || cleanName.length < 2) {
           response = { ok: false, error: 'اكتب اسمك (حرفين على الأقل).' };
-        } else if (room.players.some((p) => p.name.toLowerCase() === cleanName.toLowerCase())) {
+        } else if (existingByName) {
           response = { ok: false, error: 'هذا الاسم مستخدم بالفعل في الغرفة.' };
         } else {
           const newPlayer = {
