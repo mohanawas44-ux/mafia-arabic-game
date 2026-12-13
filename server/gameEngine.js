@@ -156,7 +156,10 @@ function assignRoles(room) {
   const evilKillers =
     (r.mafia || 0) + (r.godfather || 0) + (r.silencer || 0) + (r.framer || 0) +
     (r.roleblocker || 0) + (r.bomber || 0) + (r.serial_killer || 0);
-  if (evilKillers < 1) {
+  const hasPinnedKiller = room.players.some(
+    (p) => p.pinnedRole && (MAFIA_KILLING_ROLES.has(p.pinnedRole) || p.pinnedRole === 'serial_killer')
+  );
+  if (evilKillers < 1 && !hasPinnedKiller) {
     return { error: 'يجب وجود قاتل واحد على الأقل (مافيا أو عرّاب أو سفّاح).' };
   }
   if (pool.length > count) {
@@ -165,9 +168,29 @@ function assignRoles(room) {
 
   while (pool.length < count) pool.push('citizen');
 
-  const shuffledRoles = shuffle(pool);
-  room.players.forEach((p, idx) => {
-    p.role = shuffledRoles[idx];
+  // Assign pinned roles first, removing them from the pool
+  const remainingPool = [...pool];
+  const assignedMap = new Map();
+
+  for (const p of room.players) {
+    if (!p.pinnedRole) continue;
+    let idx = remainingPool.indexOf(p.pinnedRole);
+    if (idx === -1) {
+      // If host pinned a role without incrementing its counter, swap out a citizen slot
+      idx = remainingPool.indexOf('citizen');
+    }
+    if (idx === -1) {
+      return { error: `لا توجد خانة متاحة للدور المثبّت للاعب ${p.name}. قلّل الأدوار الخاصة أو زد اللاعبين.` };
+    }
+    remainingPool.splice(idx, 1);
+    assignedMap.set(p.id, p.pinnedRole);
+  }
+
+  const shuffledRoles = shuffle(remainingPool);
+  let sIdx = 0;
+  room.players.forEach((p) => {
+    const role = assignedMap.has(p.id) ? assignedMap.get(p.id) : shuffledRoles[sIdx++];
+    p.role = role;
     p.alive = true;
     p.sniperUsed = false;
     p.godfatherShieldUsed = false;
@@ -452,11 +475,27 @@ function resolveNight(room) {
     message += ` 🔇 (${silencedPlayer.name} مكتوم وممنوع من الكلام هذه الجولة)`;
   }
 
+  const killCauseLabels = {
+    mafia: (name) => `🔫 قُتل ${name} بواسطة: المافيا`,
+    serial_killer: (name) => `🔪 قُتل ${name} بواسطة: السفّاح`,
+    sniper: (name) => `🎯 قُتل ${name} بواسطة: القنّاص`,
+    sniper_backfire: (name) => `🎯 مات القنّاص (${name}) لأنه أطلق على مواطن بريء!`,
+    bodyguard_sacrifice: (name) => `🕶️ ضحّى البوديجارد (${name}) بنفسه للدفاع عن الضحية!`,
+    bodyguard: (name) => `🕶️ قُتل المهاجم (${name}) على يد البوديجارد!`,
+  };
+  const hostDetails = killed.map((k) =>
+    killCauseLabels[k.by] ? killCauseLabels[k.by](k.name) : `💀 مات ${k.name}`
+  );
+  if (saved && killed.length === 0) {
+    hostDetails.push('🛡️ نجا المستهدف هذه الليلة بفضل الحماية (الطبيب / السجّان / الدرع).');
+  }
+
   room.lastAnnouncement = {
     type: 'dawn',
     killed,
     saved,
     silencedName: silencedPlayer ? silencedPlayer.name : null,
+    hostDetails,
     message,
   };
   room.timer = { remaining: 0, total: 0, running: false };
@@ -728,6 +767,7 @@ function getHostState(room) {
       name: p.name,
       connected: p.connected,
       role: p.role,
+      pinnedRole: p.pinnedRole || null,
       alive: p.alive,
       silenced: room.silencedPlayerId === p.id,
       sniperUsed: p.sniperUsed,
@@ -784,7 +824,9 @@ function getPlayerState(room, playerId) {
     };
   });
 
-  let safeAnnouncement = room.lastAnnouncement;
+  let safeAnnouncement = room.lastAnnouncement
+    ? { ...room.lastAnnouncement, hostDetails: undefined }
+    : null;
   if (safeAnnouncement && !room.settings.revealRoleOnDeath && !isGameEnded) {
     safeAnnouncement = {
       ...safeAnnouncement,

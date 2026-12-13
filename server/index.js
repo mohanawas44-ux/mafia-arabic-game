@@ -263,6 +263,15 @@ io.on('connection', (socket) => {
     broadcastRoom(room);
   });
 
+  socket.on('host:pinPlayerRole', ({ playerId, role }) => {
+    const room = getHostRoom();
+    if (!room || room.phase !== 'lobby') return;
+    const p = room.players.find((pl) => pl.id === playerId);
+    if (!p) return;
+    p.pinnedRole = role || null;
+    broadcastRoom(room);
+  });
+
   socket.on('host:distributeRoles', (_, cb) => {
     const room = getHostRoom();
     if (!room) return;
@@ -453,9 +462,12 @@ io.on('connection', (socket) => {
   socket.on('host:adjustVote', ({ targetId, delta }) => {
     const room = getHostRoom();
     if (!room || room.phase !== 'voting' || !targetId) return;
-    const { counts } = engine.getCombinedVoteCounts(room);
+    const { counts, skipCount } = engine.getCombinedVoteCounts(room);
     const currentTotal = counts[targetId] || 0;
+    const totalAllVotes = Object.values(counts).reduce((s, n) => s + (Number(n) || 0), 0) + skipCount;
+    const aliveCount = room.players.filter((p) => p.alive).length;
     const d = Number(delta) || 0;
+    if (d > 0 && totalAllVotes >= aliveCount) return;
     if (d < 0 && currentTotal <= 0) return;
     const currentAdj = Number(room.hostVoteAdjustments[targetId]) || 0;
     const nextAdj = currentAdj + d;

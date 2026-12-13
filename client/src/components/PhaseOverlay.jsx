@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Moon, Sun, Skull, ShieldCheck, Gavel } from 'lucide-react';
 import { getRoleInfo } from '../data/roles';
 
-export default function PhaseOverlay({ phase, round, announcement, onDismiss }) {
+export default function PhaseOverlay({ phase, round, announcement, isHost = false, onDismiss }) {
   if (!phase) return null;
 
   const isNight = phase === 'night';
@@ -83,6 +83,17 @@ export default function PhaseOverlay({ phase, round, announcement, onDismiss }) 
                   </motion.div>
                 );
               })}
+            </div>
+          )}
+
+          {isHost && announcement?.hostDetails?.length > 0 && (
+            <div className="rounded-2xl bg-amber-500/15 border border-amber-400/40 p-3 text-right space-y-1 mb-4">
+              <div className="text-[11px] font-black text-amber-300">🔒 تفاصيل سرية للمدير فقط:</div>
+              {announcement.hostDetails.map((line, i) => (
+                <div key={i} className="text-xs font-bold text-white leading-relaxed">
+                  {line}
+                </div>
+              ))}
             </div>
           )}
 

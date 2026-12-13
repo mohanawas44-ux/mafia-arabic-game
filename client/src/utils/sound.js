@@ -75,6 +75,10 @@ class SoundManager {
     osc.stop(now + 0.55);
   }
 
+  tick() {
+    this.playTone(920, 0.03, 'triangle', 0.055, 0);
+  }
+
   heartbeat() {
     this.playTone(75, 0.12, 'sine', 0.2, 0);
     this.playTone(62, 0.14, 'sine', 0.16, 0.16);

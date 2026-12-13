@@ -59,7 +59,7 @@ export default function NameAutocompleteInput({
     refreshSuggestions(value);
   };
 
-  const quickChips = suggestions.filter((s) => !s.alreadyAdded).slice(0, 6);
+  const quickChips = suggestions.filter((s) => !s.alreadyAdded).slice(0, 16);
 
   return (
     <div ref={wrapperRef} className="relative space-y-2">

@@ -10,11 +10,16 @@ export default function TimerBar({ timer, label, soundEnabled = true }) {
   const isDanger = timer?.running && remaining > 0 && remaining <= 10;
 
   useEffect(() => {
-    if (soundEnabled && isDanger && lastBeep.current !== remaining) {
+    if (!soundEnabled || !timer?.running || remaining <= 0) return;
+    if (lastBeep.current !== remaining) {
       lastBeep.current = remaining;
-      sfx.heartbeat();
+      if (isDanger) {
+        sfx.heartbeat();
+      } else {
+        sfx.tick();
+      }
     }
-  }, [remaining, isDanger, soundEnabled]);
+  }, [remaining, isDanger, timer?.running, soundEnabled]);
 
   const mins = Math.floor(remaining / 60);
   const secs = remaining % 60;

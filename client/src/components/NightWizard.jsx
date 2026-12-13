@@ -206,8 +206,8 @@ export default function NightWizard({
         </motion.div>
       )}
 
-      {/* Tappable Alive Players Grid */}
-      <div className="grid grid-cols-2 gap-2.5">
+      {/* Tappable Alive Players Grid — 3 columns horizontal so no scrolling needed */}
+      <div className="grid grid-cols-3 gap-2">
         {alivePlayers.map((p) => {
           const isSelected = isJournalist
             ? selectedTargetIds.includes(p.id)
@@ -222,30 +222,26 @@ export default function NightWizard({
                 sfx.click();
                 onSelectTarget(isJournalist ? p.id : isSelected ? null : p.id);
               }}
-              className={`relative rounded-2xl p-3 border text-right transition-all flex items-center justify-between gap-2 ${
+              className={`relative rounded-2xl p-2 border text-center transition-all flex flex-col items-center justify-between gap-1 ${
                 isSelected
                   ? `${meta.activeCard} shadow-lg`
                   : 'bg-slate-950/75 border-slate-800 hover:border-slate-600'
               }`}
             >
-              <div className="min-w-0">
-                <div className="font-extrabold text-sm text-white truncate">{p.name}</div>
-                <div className="mt-1 flex items-center gap-1">
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${role.badge}`}>
-                    {role.emoji} {role.name}
-                  </span>
-                </div>
-              </div>
-
               <div
-                className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 border ${
+                className={`w-5 h-5 rounded-full flex items-center justify-center border ${
                   isSelected
                     ? 'bg-white text-slate-950 border-white'
                     : 'bg-slate-900 border-slate-700 text-transparent'
                 }`}
               >
-                <Check className="w-3.5 h-3.5" />
+                <Check className="w-3 h-3" />
               </div>
+
+              <div className="font-extrabold text-xs text-white truncate w-full">{p.name}</div>
+              <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold border truncate max-w-full ${role.badge}`}>
+                {role.emoji} {role.name}
+              </span>
             </motion.button>
           );
         })}

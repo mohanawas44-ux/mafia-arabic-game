@@ -13,6 +13,11 @@
   }
 }
 
+/* Safe-area padding so top bars never overlap Android status bar / Wi-Fi / notifications */
+.safe-header-top {
+  padding-top: max(env(safe-area-inset-top), 24px);
+}
+
 /* 3D Card flip utilities */
 .perspective-1000 {
   perspective: 1200px;

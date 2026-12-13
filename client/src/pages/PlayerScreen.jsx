@@ -50,8 +50,8 @@ export default function PlayerScreen({ state, socket, onLeave }) {
         onDismiss={() => setOverlayPhase(null)}
       />
 
-      {/* Top Player Header */}
-      <header className="sticky top-0 z-30 bg-[#0b0d17]/90 backdrop-blur-md border-b border-slate-800/80 px-4 py-3">
+      {/* Top Player Header with mobile safe-area offset */}
+      <header className="sticky top-0 z-30 bg-[#0b0d17]/95 backdrop-blur-md border-b border-slate-800/80 px-4 safe-header-top pb-3">
         <div className="max-w-xl mx-auto flex items-center justify-between gap-2">
           <div>
             <div className="flex items-center gap-2">
@@ -381,20 +381,20 @@ export default function PlayerScreen({ state, socket, onLeave }) {
             <div className="rounded-3xl bg-gradient-to-br from-amber-500/20 via-rose-900/30 to-slate-900 border border-amber-400/40 p-6 text-center space-y-2">
               <Trophy className="w-12 h-12 text-amber-400 mx-auto" />
               <h2 className="text-2xl font-black text-white">{state.winner?.title}</h2>
-              <p className="text-sm text-slate-300">{state.winner?.reason}</p>
+              <p className="text-base text-slate-200">{state.winner?.reason}</p>
               <p className="text-xs text-slate-400 pt-2">بانتظار المدير لبدء جولة جديدة...</p>
             </div>
 
-            <PlayerList players={state.players} />
+            <PlayerList players={state.players} largeFinalView />
 
             {state.logs?.length > 0 && (
-              <div className="rounded-3xl bg-slate-900/90 border border-slate-800 p-4 space-y-2">
-                <div className="text-xs font-extrabold text-indigo-300">📜 ملخص أحداث الجولة</div>
-                <div className="space-y-1.5 max-h-56 overflow-y-auto">
+              <div className="rounded-3xl bg-slate-900/95 border border-slate-700 p-5 space-y-2.5">
+                <div className="text-base font-black text-amber-300">📜 التقرير النهائي لأحداث الجولة</div>
+                <div className="space-y-2 max-h-80 overflow-y-auto">
                   {state.logs.map((l) => (
-                    <div key={l.id} className="text-xs text-slate-300 flex items-center justify-between border-b border-slate-800/60 pb-1">
+                    <div key={l.id} className="text-sm text-slate-200 font-semibold flex items-center justify-between gap-2 border-b border-slate-800/70 pb-2">
                       <span>{l.text}</span>
-                      <span className="text-[10px] text-slate-500 shrink-0 mr-2">{l.time}</span>
+                      <span className="text-xs text-slate-400 shrink-0">{l.time}</span>
                     </div>
                   ))}
                 </div>

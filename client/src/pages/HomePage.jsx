@@ -110,8 +110,8 @@ export default function HomePage({
         <div className="absolute -bottom-28 -left-24 w-80 h-80 rounded-full bg-indigo-700/20 blur-3xl animate-fog" />
       </div>
 
-      {/* Top utility bar */}
-      <div className="fixed top-4 left-4 right-4 max-w-md mx-auto flex items-center justify-between z-20">
+      {/* Top utility bar with safe-area offset */}
+      <div className="fixed top-[max(env(safe-area-inset-top),18px)] left-4 right-4 max-w-md mx-auto flex items-center justify-between z-20">
         <button
           type="button"
           onClick={() => setMode(mode === 'server' ? 'menu' : 'server')}

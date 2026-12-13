@@ -274,6 +274,14 @@ export async function createCloudHostSocket(hostName = 'المدير') {
           );
           broadcastAll();
         }
+      } else if (event === 'host:pinPlayerRole') {
+        if (room.phase === 'lobby') {
+          const p = room.players.find((pl) => pl.id === payload.playerId);
+          if (p) {
+            p.pinnedRole = payload.role || null;
+            broadcastAll();
+          }
+        }
       } else if (event === 'host:distributeRoles') {
         const res = engine.assignRoles(room);
         if (cb) cb(res.error ? { ok: false, error: res.error } : { ok: true });
@@ -413,10 +421,12 @@ export async function createCloudHostSocket(hostName = 'المدير') {
         }
       } else if (event === 'host:adjustVote') {
         if (room.phase === 'voting' && payload.targetId) {
-          const { counts } = engine.getCombinedVoteCounts(room);
+          const { counts, skipCount } = engine.getCombinedVoteCounts(room);
           const currentTotal = counts[payload.targetId] || 0;
+          const totalAllVotes = Object.values(counts).reduce((s, n) => s + (Number(n) || 0), 0) + skipCount;
+          const aliveCount = room.players.filter((p) => p.alive).length;
           const d = Number(payload.delta) || 0;
-          if (!(d < 0 && currentTotal <= 0)) {
+          if (!(d > 0 && totalAllVotes >= aliveCount) && !(d < 0 && currentTotal <= 0)) {
             const currentAdj = Number(room.hostVoteAdjustments[payload.targetId]) || 0;
             const nextAdj = currentAdj + d;
             if (nextAdj === 0) delete room.hostVoteAdjustments[payload.targetId];

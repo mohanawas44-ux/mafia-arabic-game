@@ -159,6 +159,7 @@ export default function HostDashboard({ state, socket, onLeave }) {
         phase={overlayPhase}
         round={state.round}
         announcement={state.lastAnnouncement}
+        isHost
         onDismiss={() => setOverlayPhase(null)}
       />
 
@@ -169,8 +170,8 @@ export default function HostDashboard({ state, socket, onLeave }) {
         joinUrl={joinUrl}
       />
 
-      {/* Sticky Top GM Bar */}
-      <header className="sticky top-0 z-30 bg-[#0b0d17]/90 backdrop-blur-md border-b border-slate-800/80 px-4 py-3">
+      {/* Sticky Top GM Bar with mobile safe-area offset */}
+      <header className="sticky top-0 z-30 bg-[#0b0d17]/95 backdrop-blur-md border-b border-slate-800/80 px-4 safe-header-top pb-3">
         <div className="max-w-2xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center">
@@ -449,12 +450,18 @@ export default function HostDashboard({ state, socket, onLeave }) {
               placeholder="ابحث أو أضف لاعب يدوياً (مثلاً: علي)..."
             />
 
-            {/* Joined Players */}
-            <PlayerList
-              players={state.players}
-              isHost
-              onHostKick={(playerId) => socket.emit('host:kickPlayer', { playerId })}
-            />
+            {/* Joined Players — 3 per row with optional role pinning */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] text-slate-400 px-1">
+                تقدر تثبّت دوراً معيناً لأي لاعب من القائمة تحت اسمه، والباقون يتوزعون عشوائياً:
+              </div>
+              <PlayerList
+                players={state.players}
+                isHost
+                onPinRole={(playerId, role) => socket.emit('host:pinPlayerRole', { playerId, role })}
+                onHostKick={(playerId) => socket.emit('host:kickPlayer', { playerId })}
+              />
+            </div>
 
             {/* Start / Distribute Button */}
             <motion.button
@@ -569,9 +576,19 @@ export default function HostDashboard({ state, socket, onLeave }) {
         {/* ==================== DAWN PHASE ==================== */}
         {state.phase === 'dawn' && (
           <div className="space-y-4">
-            <div className="rounded-3xl bg-slate-900 border border-amber-500/30 p-5 text-center space-y-2">
+            <div className="rounded-3xl bg-slate-900 border border-amber-500/30 p-5 text-center space-y-3">
               <div className="text-3xl">☀️</div>
               <h2 className="text-lg font-black text-white">{state.lastAnnouncement?.message}</h2>
+              {state.lastAnnouncement?.hostDetails?.length > 0 && (
+                <div className="rounded-2xl bg-amber-500/15 border border-amber-400/40 p-3.5 text-right space-y-1.5">
+                  <div className="text-xs font-black text-amber-300">🔒 تفاصيل سرية للمدير فقط (منو قتل منو):</div>
+                  {state.lastAnnouncement.hostDetails.map((line, i) => (
+                    <div key={i} className="text-sm font-bold text-white leading-relaxed">
+                      {line}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <button
@@ -613,13 +630,17 @@ export default function HostDashboard({ state, socket, onLeave }) {
         {/* ==================== VOTING PHASE ==================== */}
         {state.phase === 'voting' && (() => {
           const majorityNeeded = Math.floor(alivePlayers.length / 2) + 1;
+          const voteLimitReached = state.votes.totalVoted >= alivePlayers.length;
           return (
             <div className="space-y-4">
               <div className="rounded-3xl bg-slate-900 border border-rose-500/30 p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <div className="text-sm font-extrabold text-white">
-                      {state.votingRound > 1 ? `التصويت رقم ${state.votingRound} (بعد التبرئة)` : 'التصويت الأول'} • الأصوات: {state.votes.totalVoted}
+                      {state.votingRound > 1 ? `التصويت رقم ${state.votingRound} (بعد التبرئة)` : 'التصويت الأول'} • الأصوات:{' '}
+                      <span className={voteLimitReached ? 'text-rose-400' : 'text-emerald-300'}>
+                        {state.votes.totalVoted} / {alivePlayers.length}
+                      </span>
                     </div>
                     <div className="text-[11px] text-amber-300 font-bold mt-0.5">
                       المطلوب لأكثر من النصف: {majorityNeeded} أصوات على الأقل
@@ -633,6 +654,12 @@ export default function HostDashboard({ state, socket, onLeave }) {
                     <Trash2 className="w-3.5 h-3.5" /> تصفير
                   </button>
                 </div>
+
+                {voteLimitReached && (
+                  <div className="rounded-xl bg-amber-500/15 border border-amber-400/40 px-3 py-1.5 text-[11px] text-amber-200 font-bold text-center">
+                    اكتمل عدد الأصوات ({alivePlayers.length}/{alivePlayers.length}) — اسحب صوتاً بالضغط مرتين إذا أردت التغيير
+                  </div>
+                )}
 
                 <div className="rounded-2xl bg-slate-950/80 border border-slate-800 px-3 py-2 text-[11px] text-slate-300 flex items-center justify-between">
                   <span>👆 ضغطة واحدة = <strong className="text-emerald-400">+1 صوت</strong></span>
@@ -657,6 +684,7 @@ export default function HostDashboard({ state, socket, onLeave }) {
                 voteCounts={state.votes.counts}
                 mobileVoters={state.votes.mobileVoters || {}}
                 onSelect={(targetId) => {
+                  if (voteLimitReached) return;
                   sfx.click();
                   socket.emit('host:adjustVote', { targetId, delta: 1 });
                 }}
@@ -764,7 +792,7 @@ export default function HostDashboard({ state, socket, onLeave }) {
             <div className="rounded-3xl bg-gradient-to-br from-amber-500/20 via-rose-900/30 to-slate-900 border border-amber-400/40 p-6 text-center space-y-2">
               <div className="text-5xl">🏆</div>
               <h2 className="text-2xl font-black text-white">{state.winner?.title}</h2>
-              <p className="text-sm text-slate-300">{state.winner?.reason}</p>
+              <p className="text-base text-slate-200">{state.winner?.reason}</p>
             </div>
 
             <button
@@ -776,7 +804,21 @@ export default function HostDashboard({ state, socket, onLeave }) {
               <span>جولة جديدة بنفس اللاعبين</span>
             </button>
 
-            <PlayerList players={state.players} isHost />
+            <PlayerList players={state.players} isHost largeFinalView />
+
+            {state.logs?.length > 0 && (
+              <div className="rounded-3xl bg-slate-900/95 border border-slate-700 p-5 space-y-2.5">
+                <div className="text-base font-black text-amber-300">📜 التقرير النهائي لأحداث الجولة</div>
+                <div className="space-y-2 max-h-80 overflow-y-auto">
+                  {state.logs.map((l) => (
+                    <div key={l.id} className="text-sm text-slate-200 font-semibold flex items-center justify-between gap-2 border-b border-slate-800/70 pb-2">
+                      <span>{l.text}</span>
+                      <span className="text-xs text-slate-400 shrink-0">{l.time}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </main>
